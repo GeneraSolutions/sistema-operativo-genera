@@ -172,8 +172,9 @@ function CotizadorServiciosInner() {
     setInventory(items);
     setCustomCats(loadCustomCategories());
     setTaxConfig(loadTaxConfig());
-    const openId =
-      searchParams.get("quote") ||
+    const urlQuote = searchParams.get("quote");
+    let openId: string | null =
+      urlQuote ||
       (typeof window !== "undefined"
         ? sessionStorage.getItem(OPEN_QUOTE_KEY) ||
           sessionStorage.getItem(ACTIVE_QUOTE_KEY)
@@ -185,19 +186,20 @@ function CotizadorServiciosInner() {
     setSavedQuotes(localQuotes);
     if (openId) {
       const q = localQuotes.find((row) => row.id === openId);
-      if (q?.kind === "equipos") {
+      const otherDesk =
+        q?.kind === "equipos" ||
+        q?.kind === "epc" ||
+        Boolean(q && !q.kind && q.systemKwp);
+      if (otherDesk && urlQuote) {
         window.location.replace(
-          `/cotizador/equipos?quote=${encodeURIComponent(openId)}`
+          q?.kind === "equipos"
+            ? `/cotizador/equipos?quote=${encodeURIComponent(openId)}`
+            : `/cotizador?quote=${encodeURIComponent(openId)}`
         );
         return;
       }
-      if (q?.kind === "epc" || (q && !q.kind && q.systemKwp)) {
-        window.location.replace(
-          `/cotizador?quote=${encodeURIComponent(openId)}`
-        );
-        return;
-      }
-      if (q?.kind === "servicios") loadQuote(q, items);
+      if (otherDesk) openId = null;
+      else if (q?.kind === "servicios") loadQuote(q, items);
     }
     void fetch("/api/archivo", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))

@@ -444,11 +444,21 @@ function CotizadorInner() {
       clearActiveQuote();
       sessionStorage.removeItem(OPEN_QUOTE_KEY);
     }
-    const openId = forceNew
+    const urlQuote = searchParams.get("quote");
+    let openId = forceNew
       ? null
-      : searchParams.get("quote") ||
+      : urlQuote ||
         sessionStorage.getItem(OPEN_QUOTE_KEY) ||
         sessionStorage.getItem(ACTIVE_QUOTE_KEY);
+    // La cotización activa puede ser de otra mesa (Solo equipos o Servicios).
+    // Solo se cambia de mesa cuando el enlace lo pide explícitamente (?quote=);
+    // si no, esta mesa abre en blanco o recupera su borrador.
+    if (!urlQuote && openId) {
+      const pinned = loadSavedQuotes().find((q) => q.id === openId);
+      if (pinned && (pinned.kind === "equipos" || pinned.kind === "servicios")) {
+        openId = null;
+      }
+    }
     const bootKey = openId || (forceNew ? "new" : "new");
     if (bootedKey.current === bootKey) return;
     bootedKey.current = bootKey;

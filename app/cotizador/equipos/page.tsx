@@ -176,8 +176,9 @@ function CotizadorEquiposInner() {
     setInventory(items);
     setCustomCats(loadCustomCategories());
     setTaxConfig(loadTaxConfig());
-    const openId =
-      searchParams.get("quote") ||
+    const urlQuote = searchParams.get("quote");
+    let openId: string | null =
+      urlQuote ||
       (typeof window !== "undefined"
         ? sessionStorage.getItem(OPEN_QUOTE_KEY) ||
           sessionStorage.getItem(ACTIVE_QUOTE_KEY)
@@ -189,18 +190,25 @@ function CotizadorEquiposInner() {
     setSavedQuotes(localQuotes);
     if (openId) {
       const q = localQuotes.find((row) => row.id === openId);
-      if (q?.kind === "servicios") {
+      const otherDesk =
+        q?.kind === "servicios" ||
+        q?.kind === "epc" ||
+        Boolean(q && q.kind !== "equipos" && q.systemKwp);
+      if (otherDesk && urlQuote) {
+        // El enlace pide esa cotización: se abre en su mesa.
         window.location.replace(
-          `/cotizador/servicios?quote=${encodeURIComponent(openId)}`
+          q?.kind === "servicios"
+            ? `/cotizador/servicios?quote=${encodeURIComponent(openId)}`
+            : `/cotizador?quote=${encodeURIComponent(openId)}`
         );
         return;
       }
-      if (q?.kind === "epc" || (q && q.kind !== "equipos" && q.systemKwp)) {
-        window.location.replace(`/cotizador?quote=${encodeURIComponent(openId)}`);
-        return;
-      }
-      if (q) loadQuote(q, items);
-    } else {
+      // Sin enlace explícito, una cotización de otra mesa no bloquea esta:
+      // se abre Solo equipos en blanco.
+      if (otherDesk) openId = null;
+      else if (q) loadQuote(q, items);
+    }
+    if (!openId) {
       setQuoteLines((rows) => absorbPendingSubinv(rows));
     }
     void fetch("/api/archivo", { cache: "no-store" })
