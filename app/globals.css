@@ -2775,6 +2775,14 @@ html[data-look] .os-shell-main > .os-drawer-backdrop {
   margin-right: auto;
 }
 
+.os-btn.is-danger {
+  color: #9b2c2c;
+}
+
+.os-btn.is-danger:hover {
+  background: #f9e5e5;
+}
+
 .os-icon-btn {
   display: grid;
   flex: none;
@@ -7236,12 +7244,72 @@ svg {
     font-size: 16px;
   }
 
-  /* Tablas anchas: se desplazan en horizontal sin romper la página */
-  .os-shell-main table {
-    display: block;
+  /* Tablas anchas: el contenedor se desplaza, la tabla sigue siendo tabla */
+  .os-shell-main :is(.os-inv-table-wrap, .os-cnt-week-scroll, .os-cnt-month-scroll) {
     max-width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+
+  /* El calendario y las fichas no pueden ensanchar la página */
+  .os-shell-main > *,
+  .os-cnt-split,
+  .os-cnt-split > *,
+  .os-cnt-board,
+  .os-file-panel,
+  .os-work,
+  .os-inv-split,
+  .os-page-head,
+  .os-page-actions {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .os-cnt-board-head {
+    align-items: stretch;
+  }
+
+  .os-cnt-nav {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+  }
+
+  .os-cnt-ask {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .os-seg {
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  .os-page-actions .os-btn {
+    max-width: 100%;
+  }
+
+  /* "Más" se abre dentro de la pantalla, no hacia afuera */
+  .os-page-head {
+    position: relative;
+  }
+
+  .os-page-actions .os-menu {
+    position: static;
+  }
+
+  .os-page-actions .os-menu-pop {
+    position: absolute;
+    top: calc(100% - 0.4rem);
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+    max-height: min(70vh, 24rem);
+    overflow: auto;
   }
 
   .gq-photo img {

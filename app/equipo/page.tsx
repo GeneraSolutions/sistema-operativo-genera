@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Plus, X } from "lucide-react";
+import { ChevronDown, Plus, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import {
   APP_MODULES,
@@ -747,6 +747,19 @@ export default function EquipoPage() {
                           <button type="button" className="os-inv-row-open">
                             <span className="os-work-row-title">{u.name}</span>
                           </button>
+                          {u.role === "ceo" ? null : (
+                            <button
+                              type="button"
+                              className="os-btn os-btn-ghost os-btn-sm is-danger"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void remove(u.id);
+                              }}
+                            >
+                              <Trash2 size={14} />
+                              Eliminar
+                            </button>
+                          )}
                         </td>
                         <td>{u.username}</td>
                         <td>{roleLabel(u.role)}</td>
