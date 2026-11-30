@@ -108,6 +108,8 @@ import {
   type SavedQuote,
 } from "@/lib/saved-quotes";
 import { OPEN_QUOTE_KEY } from "@/lib/saved-visits";
+import { FoldBoundary } from "@/components/FoldBoundary";
+import { clearQuoteDraft, loadQuoteDraft, saveQuoteDraft } from "@/lib/quote-draft";
 import {
   loadSizingDoctrine,
   mergeSizingDoctrine,
@@ -360,6 +362,7 @@ function CotizadorInner() {
     source: string;
   } | null>(null);
   const [quoteStep, setQuoteStep] = useState<QuoteStep | null>(1);
+  const [recoveredDraft, setRecoveredDraft] = useState(false);
   const stepsRef = useRef<HTMLDivElement>(null);
   const [recentOpen, setRecentOpen] = useState(false);
   const recentRef = useRef<HTMLDivElement>(null);
@@ -437,6 +440,7 @@ function CotizadorInner() {
   useEffect(() => {
     const forceNew = searchParams.get("nueva") === "1";
     if (forceNew) {
+      clearQuoteDraft();
       clearActiveQuote();
       sessionStorage.removeItem(OPEN_QUOTE_KEY);
     }
@@ -563,8 +567,14 @@ function CotizadorInner() {
       );
       return;
     }
+    const draftForOpen = !saved && openId ? loadQuoteDraft() : null;
     if (saved) {
       loadQuote(saved, items);
+    } else if (draftForOpen && draftForOpen.quote.id === openId) {
+      // Cotización en curso que aún no se había guardado: se recupera el borrador.
+      loadQuote(draftForOpen.quote, items);
+      if (draftForOpen.step) setQuoteStep(draftForOpen.step as QuoteStep);
+      setRecoveredDraft(true);
     } else if (openId) {
       void fetch("/api/archivo")
         .then((r) => (r.ok ? r.json() : null))
@@ -587,6 +597,17 @@ function CotizadorInner() {
         .catch(() =>
           setQuoteLines(getStoredQuoteLines(openId) ?? initial)
         );
+    } else if (
+      !forceNew &&
+      !["kwp", "cliente", "ciudad", "tarifa", "visita", "ley1715"].some(
+        (k) => searchParams.get(k) !== null
+      ) &&
+      loadQuoteDraft()
+    ) {
+      const draft = loadQuoteDraft()!;
+      loadQuote(draft.quote, items);
+      if (draft.step) setQuoteStep(draft.step as QuoteStep);
+      setRecoveredDraft(true);
     } else {
       lockQuantities(false);
       setWarranties(loadCompanyWarranties());
@@ -903,6 +924,30 @@ function CotizadorInner() {
   useEffect(() => {
     if (liveProposal) saveProposal(liveProposal);
   }, [liveProposal]);
+
+  // Borrador automático: si la pantalla falla o se recarga, no se pierde el trabajo.
+  const snapshotRef = useRef<() => SavedQuote>(() => undefined as never);
+  snapshotRef.current = () => snapshotCurrent();
+  const quoteStepRef = useRef<QuoteStep | null>(1);
+  quoteStepRef.current = quoteStep;
+  useEffect(() => {
+    if (!hydrated) return;
+    const hasWork =
+      (clientName.trim() && clientName.trim() !== "Cliente Corporativo") ||
+      clientPhone.trim() ||
+      clientEmail.trim() ||
+      quoteStep !== 1 ||
+      editingQuoteId.current;
+    if (!hasWork) return;
+    const timer = window.setTimeout(() => {
+      try {
+        saveQuoteDraft(snapshotRef.current(), quoteStepRef.current);
+      } catch {
+        /* el borrador nunca debe romper la pantalla */
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  });
 
   const scaleLabel =
     systemKwp < 10
@@ -1412,6 +1457,7 @@ function CotizadorInner() {
             ? "Cotización guardada en su espacio. El equipo de Genera puede verla; sus otras fichas no."
             : "Cotización guardada. Ya aparece en Archivo en todos los equipos."
         );
+        clearQuoteDraft();
         const leadId = sessionStorage.getItem(OPEN_LEAD_KEY);
         if (leadId) {
           const leads = attachQuoteToLead(leadId, saved.id, saved.name);
@@ -1882,6 +1928,34 @@ function CotizadorInner() {
                 {w}
               </p>
             ))}
+          </div>
+        </div>
+      ) : null}
+      {recoveredDraft ? (
+        <div className="os-alert print:hidden" data-tone="info" role="status">
+          <div>
+            <p className="os-alert-title">Recuperamos tu cotización en curso</p>
+            <p className="os-alert-text">
+              Se guarda sola mientras trabajas. Si prefieres empezar de cero, usa el botón.{" "}
+              <button
+                type="button"
+                className="font-semibold underline"
+                onClick={() => {
+                  clearQuoteDraft();
+                  window.location.assign("/cotizador?nueva=1");
+                }}
+              >
+                Empezar en blanco
+              </button>{" "}
+              ·{" "}
+              <button
+                type="button"
+                className="font-semibold underline"
+                onClick={() => setRecoveredDraft(false)}
+              >
+                Entendido
+              </button>
+            </p>
           </div>
         </div>
       ) : null}
@@ -4481,7 +4555,11 @@ function QuoteFold({
           {open ? "−" : "+"}
         </span>
       </button>
-      {open ? <div className="mt-4">{children}</div> : null}
+      {open ? (
+        <div className="mt-4">
+          <FoldBoundary label={title}>{children}</FoldBoundary>
+        </div>
+      ) : null}
     </section>
   );
 }
