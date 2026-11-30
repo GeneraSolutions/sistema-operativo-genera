@@ -177,6 +177,17 @@ async function rememberDeleted(id: string, username: string): Promise<void> {
   await persistSet(DELETED_USERS_KEY, next);
 }
 
+/** Quita el usuario del bloqueo para poder crear a esa persona de nuevo.
+ *  El id viejo sigue bloqueado: el registro anterior no revive. */
+async function releaseDeletedUsername(username: string): Promise<void> {
+  const key = username.trim().toLowerCase();
+  if (!key) return;
+  const current = await readDeletedIds();
+  const next = current.filter((entry) => entry.toLowerCase() !== key);
+  if (next.length === current.length) return;
+  await persistSet(DELETED_USERS_KEY, next);
+}
+
 async function readUsers(): Promise<StoredUser[]> {
   const stored = await persistGet<StoredUser[]>(USERS_KEY);
   const deleted = await readDeletedIds();
@@ -282,8 +293,9 @@ export async function createUser(input: {
   }
   const users = await readUsers();
   if (users.some((u) => u.username === username)) {
-    throw new Error("Ese usuario ya existe.");
+    throw new Error("Ese usuario ya existe. Ábralo en la lista para editarlo.");
   }
+  await releaseDeletedUsername(username);
   const { hash, salt } = hashPassword(input.password);
   const user: StoredUser = {
     id: crypto.randomUUID(),
@@ -359,6 +371,9 @@ export async function upsertDirectoryFromSession(session: {
   name: string;
   role: Role;
 }): Promise<void> {
+  const deleted = await readDeletedIds();
+  const banned = new Set(deleted.map((entry) => entry.toLowerCase()));
+  if (banned.has(session.id.toLowerCase())) return;
   const users = await readUsers();
   const key = session.username.trim().toLowerCase();
   const existing = users.find((u) => u.username === key || u.id === session.id);

@@ -44,13 +44,29 @@ export function storageJsonPath(folder: string, name: string): string {
 }
 
 export async function storageGetJson<T>(path: string): Promise<T | null> {
-  const { data, error } = await supabaseAdmin()
-    .storage.from(storageBucket())
-    .download(path);
-  if (error || !data) return null;
-  const text = await data.text();
-  if (!text) return null;
-  return JSON.parse(text) as T;
+  const safePath = path
+    .split("/")
+    .map((part) => encodeURIComponent(part))
+    .join("/");
+  const endpoint = `${supabaseUrl()}/storage/v1/object/${encodeURIComponent(storageBucket())}/${safePath}?t=${Date.now()}`;
+  try {
+    const res = await fetch(endpoint, {
+      cache: "no-store",
+      headers: {
+        Authorization: `Bearer ${supabaseServiceKey()}`,
+        apikey: supabaseServiceKey(),
+        "Cache-Control": "no-cache",
+        Pragma: "no-cache",
+      },
+    });
+    if (res.status === 400 || res.status === 404) return null;
+    if (!res.ok) return null;
+    const text = await res.text();
+    if (!text) return null;
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
 }
 
 export async function storagePutJson(

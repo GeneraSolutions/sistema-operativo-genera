@@ -7,6 +7,7 @@ import {
   APP_MODULES,
   ROLE_LABELS,
   ROLE_PRESETS,
+  ROLES,
   type AppModule,
   type Role,
 } from "@/lib/auth/roles";
@@ -83,10 +84,22 @@ export default function EquipoPage() {
     DEFAULT_ALIADO_INSTALL
   );
 
+  const roleChoices = useMemo<RoleOption[]>(
+    () =>
+      roles.length
+        ? roles
+        : ROLES.map((id) => ({
+            id,
+            label: ROLE_LABELS[id] ?? id,
+            builtin: true,
+            modules: [],
+          })),
+    [roles]
+  );
   const roleLabel = useMemo(() => {
-    const map = new Map(roles.map((r) => [r.id, r.label]));
+    const map = new Map(roleChoices.map((r) => [r.id, r.label]));
     return (role: string) => map.get(role) || ROLE_LABELS[role] || role;
-  }, [roles]);
+  }, [roleChoices]);
   const selected = users.find((u) => u.id === selectedId) ?? null;
   const activeCount = users.filter((u) => u.active).length;
 
@@ -166,16 +179,31 @@ export default function EquipoPage() {
       setError(data.error || "No se pudo crear");
       return;
     }
-    if (data.user) {
-      const next = applyUser(users, data.user);
+    const created = data.user as TeamUser | undefined;
+    if (created) {
+      const next = applyUser(users, created);
       setUsers(next);
       writeTeamCache(next);
     }
     setForm({ name: "", username: "", password: "", role: form.role });
-    if (data.user?.id) setSelectedId(data.user.id);
+    if (created?.id) setSelectedId(created.id);
     setPanel(null);
-    setOk(`Usuario ${data.user.username} creado.`);
-    void load();
+    setOk(`Usuario ${created?.username || ""} creado.`);
+    try {
+      const freshRes = await fetch("/api/auth/users", { cache: "no-store" });
+      const fresh = await freshRes.json();
+      if (freshRes.ok) {
+        let list = (fresh.users as TeamUser[]) ?? [];
+        if (created && !list.some((u) => u.id === created.id || u.username === created.username)) {
+          list = applyUser(list, created);
+        }
+        setUsers(list);
+        writeTeamCache(list);
+        if (fresh.roles) setRoles(fresh.roles);
+      }
+    } catch {
+      /* la persona creada ya quedó en la lista local */
+    }
   }
 
   async function patch(id: string, body: Record<string, unknown>) {
@@ -378,13 +406,18 @@ export default function EquipoPage() {
               setForm((f) => ({ ...f, role: e.target.value as Role }))
             }
           >
-            {roles.map((r) => (
+            {roleChoices.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.label}
               </option>
             ))}
           </select>
         </label>
+        {error ? (
+          <p className="text-sm font-medium text-[#9b2c2c]" role="alert">
+            {error}
+          </p>
+        ) : null}
         <div className="flex items-end gap-2">
           <button
             type="submit"
@@ -822,7 +855,7 @@ export default function EquipoPage() {
                       value={selected.role}
                       onChange={(e) => void patch(selected.id, { role: e.target.value })}
                     >
-                      {roles.map((r) => (
+                      {roleChoices.map((r) => (
                         <option key={r.id} value={r.id}>
                           {r.label}
                         </option>

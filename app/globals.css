@@ -7292,9 +7292,23 @@ svg {
     max-width: 100%;
   }
 
+  /* El panel lateral entra desde la derecha. Abierto, ocupa el
+     ancho visible de borde a borde. Cerrado sigue fuera de la pantalla. */
+  .os-drawer[data-open="true"] {
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+    transform: none;
+    visibility: visible;
+  }
+
   /* La entrada con transform hace que un menú fijo se mida
-     contra la cabecera y no contra la pantalla. */
-  html:is([data-look="moderno"], [data-look="operativo"]) .os-shell-main > * {
+     contra la cabecera y no contra la pantalla. Los paneles
+     laterales se excluyen: cerrados deben seguir fuera. */
+  html:is([data-look="moderno"], [data-look="operativo"])
+    .os-shell-main
+    > *:not(.os-drawer):not(.os-drawer-backdrop):not(.os-toast):not(.os-mobilebar) {
     animation: none;
     transform: none;
   }
