@@ -19,6 +19,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  FilePlus2,
   FileText,
   History,
   LayoutList,
@@ -77,7 +78,14 @@ import {
   type QuoteEquipmentSelection,
 } from "@/lib/quote-engine";
 import { IVA_RATE } from "@/lib/pricing";
-import { loadKits, type EquipmentKit } from "@/lib/kits";
+import type { EquipmentKit } from "@/lib/kits";
+import {
+  QUOTE_SCALES,
+  consumptionCloseness,
+  quotesInScale,
+  rankQuotesByConsumption,
+  type QuoteScale,
+} from "@/lib/quote-scales";
 import type { BriefQuotePreview, RequirementDraft } from "@/lib/requirement-brief";
 import {
   matchStationByCity,
@@ -338,6 +346,7 @@ function CotizadorInner() {
   const [commercialProposalId, setCommercialProposalId] = useState("");
   const [publishingLink, setPublishingLink] = useState(false);
   const [saveFlash, setSaveFlash] = useState("");
+  const saveFlashTimer = useRef<number | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [visitLinked, setVisitLinked] = useState(false);
   const [siteVisit, setSiteVisit] = useState<SiteVisit | null>(null);
@@ -363,6 +372,8 @@ function CotizadorInner() {
   } | null>(null);
   const [quoteStep, setQuoteStep] = useState<QuoteStep | null>(1);
   const [recoveredDraft, setRecoveredDraft] = useState(false);
+  const [scaleId, setScaleId] = useState<string | null>(null);
+  const blankQuote = useRef(false);
   const stepsRef = useRef<HTMLDivElement>(null);
   const [recentOpen, setRecentOpen] = useState(false);
   const recentRef = useRef<HTMLDivElement>(null);
@@ -386,7 +397,6 @@ function CotizadorInner() {
     ideam: false,
     imagen: false,
   });
-  const [kits, setKits] = useState<EquipmentKit[]>([]);
   const [savedQuotes, setSavedQuotes] = useState<SavedQuote[]>([]);
   const visibleQuotes = useMemo(
     () =>
@@ -463,6 +473,30 @@ function CotizadorInner() {
     if (bootedKey.current === bootKey) return;
     bootedKey.current = bootKey;
 
+    const blank = forceNew && searchParams.get("visita") !== "1";
+    if (blank) {
+      // Antes de leer el inventario: así el formulario no se queda
+      // con el cliente, la ciudad ni el consumo de la cotización anterior.
+      blankQuote.current = true;
+      setClientName("");
+      setClientCity("");
+      setClientEmail("");
+      setClientPhone("");
+      setClientAddress("");
+      setClientNit("");
+      setClientDv("");
+      setClientIdType("nit");
+      setClientParty(emptyClientParty());
+      setMonthlyConsumption(0);
+      setEnergyBill(emptyEnergyBill());
+      setSiteImageDataUrl("");
+      setCommercialProposalId("");
+      setParticularTerms([]);
+      setVisitLinked(false);
+      editingQuoteId.current = undefined;
+    }
+
+    const finishBoot = () => {
     const items = loadInventory();
     setInventory(items);
     setCustomCats(loadCustomCategories());
@@ -485,7 +519,7 @@ function CotizadorInner() {
     const kwpStart = (() => {
       const raw = searchParams.get("kwp");
       const v = raw ? Number(raw) : 50;
-      return Number.isFinite(v) && v >= 3 && v <= 5000 ? v : 50;
+      return Number.isFinite(v) && v >= 1 && v <= 5000 ? v : 50;
     })();
     const seedSel = {
       panel: defaults.panel ?? null,
@@ -516,7 +550,7 @@ function CotizadorInner() {
     const kwpParam = searchParams.get("kwp");
     if (kwpParam && !openId) {
       const v = Number(kwpParam);
-      if (Number.isFinite(v) && v >= 3 && v <= 5000) setSystemKwp(v);
+      if (Number.isFinite(v) && v >= 1 && v <= 5000) setSystemKwp(v);
     }
     const tariffParam = searchParams.get("tarifa");
     if (tariffParam) {
@@ -530,7 +564,6 @@ function CotizadorInner() {
     const cityParam = searchParams.get("ciudad");
     if (cityParam) setClientCity(cityParam);
 
-    setKits(loadKits());
     const localQuotes = loadSavedQuotes();
     for (const q of localQuotes) {
       if (q.quoteLines?.length) putQuoteLines(q.id, q.quoteLines);
@@ -629,7 +662,24 @@ function CotizadorInner() {
         }
       }
     }
+    if (forceNew && typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("nueva")) {
+        url.searchParams.delete("nueva");
+        // replaceState no vuelve a montar la página. router.replace sí,
+        // y al montar de nuevo regresaban el nombre y el consumo de ejemplo.
+        window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+      }
+    }
     setHydrated(true);
+    };
+    // El inventario es pesado. Si es una cotización nueva, primero se pinta
+    // el formulario vacío y el armado llega en el siguiente turno.
+    if (blank) {
+      window.setTimeout(finishBoot, 0);
+      return;
+    }
+    finishBoot();
   }, [searchParams]);
 
   useEffect(() => {
@@ -698,6 +748,11 @@ function CotizadorInner() {
 
   useEffect(() => {
     if (!hydrated) return;
+    // Cotización nueva: no heredar cliente, recibo ni visita de la anterior.
+    if (blankQuote.current) {
+      setVisitLinked(false);
+      return;
+    }
     const storedVisit = loadStoredSiteVisit();
     if (!storedVisit) return;
     setSiteVisit(storedVisit.visit);
@@ -1114,6 +1169,93 @@ function CotizadorInner() {
       );
     }
     window.setTimeout(() => setLinkFlash(""), 4500);
+  }
+
+  function showSaveFlash(message: string, ms = 4500) {
+    setSaveFlash(message);
+    if (saveFlashTimer.current) window.clearTimeout(saveFlashTimer.current);
+    saveFlashTimer.current = window.setTimeout(() => {
+      setSaveFlash("");
+      saveFlashTimer.current = null;
+    }, ms);
+  }
+
+  function startBlankQuote() {
+    clearQuoteDraft();
+    clearActiveQuote();
+    sessionStorage.removeItem(OPEN_QUOTE_KEY);
+    const stored = loadStoredSiteVisit();
+    if (stored?.linked) {
+      saveStoredSiteVisit({ visit: stored.visit, linked: false });
+    }
+    window.location.assign("/cotizador?nueva=1");
+  }
+
+  /** Arma equipos de inventario para el rango, sin tocar el cliente ni el recibo. */
+  function startScale(scale: QuoteScale) {
+    const defaults = getDefaultsByCategory(inventory);
+    const structures = filterByCategory(inventory, "structure");
+    const mountDefault =
+      structures.find((s) => s.isDefault && s.mountType === "cubierta") ||
+      structures.find((s) => s.isDefault) ||
+      structures[0] ||
+      null;
+    editingQuoteId.current = undefined;
+    setCommercialProposalId("");
+    setScaleId(scale.id);
+    applyKit({
+      id: scale.id,
+      name: scale.name,
+      hint: scale.hint,
+      systemKwp: scale.startKwp,
+      includeBattery: false,
+      batteryKwh: 0,
+      mount: "cubierta",
+      peakSunHours,
+      equipment: {
+        panel: defaults.panel?.id,
+        inverter: defaults.inverter?.id,
+        structure: mountDefault?.id,
+        cabling: defaults.cabling?.id,
+        protectionDc: (defaults.protection_dc ?? filterByCategory(inventory, "protection_dc")[0])?.id,
+        protectionAc: (defaults.protection_ac ?? filterByCategory(inventory, "protection_ac")[0])?.id,
+      },
+    });
+    setTechnicians(scale.startKwp < 10 ? 2 : scale.startKwp < 50 ? 3 : 4);
+    showSaveFlash(
+      `Sistema ${scale.name.toLowerCase()} de ${numFmt.format(scale.startKwp)} kWp, con el equipo del inventario. El cliente y el recibo no se copiaron.`
+    );
+    goToStep(2);
+  }
+
+  /** Copia el armado de una cotización guardada. Deja el cliente y el recibo como están. */
+  function applySimilar(q: SavedQuote) {
+    editingQuoteId.current = undefined;
+    clearActiveQuote();
+    addonsFrozen.current = true;
+    lockQuantities(true);
+    setSystemKwp(q.systemKwp);
+    setPeakSunHours(q.peakSunHours);
+    setIncludeBattery(q.includeBattery);
+    setBatteryKwh(q.batteryKwh);
+    setMount(q.mount);
+    setOverheadPercent(q.overheadPercent ?? q.softCostPercent ?? 3);
+    setEngineeringSaleCOP(q.engineeringSaleCOP ?? 0);
+    setEngineeringCostCOP(q.engineeringCostCOP ?? 0);
+    setTechnicians(q.technicians ?? (q.systemKwp < 10 ? 2 : q.systemKwp < 50 ? 3 : 4));
+    setExecutionDays(q.executionDays || 7);
+    if (monthlyConsumption <= 0 && q.monthlyConsumption > 0) {
+      setMonthlyConsumption(q.monthlyConsumption);
+    }
+    if (q.engAddons) setEngAddons(q.engAddons);
+    const restored = resolveQuoteLines(q);
+    if (restored?.length) setQuoteLines(restored);
+    setCommercialProposalId("");
+    showSaveFlash(
+      `Armado tomado de “${q.clientName || q.name}” (${numFmt.format(q.monthlyConsumption)} kWh/mes). Esta cotización es nueva: el cliente y el recibo no se copiaron.`,
+      5000
+    );
+    goToStep(2);
   }
 
   function applyKit(kit: EquipmentKit) {
@@ -1781,10 +1923,14 @@ function CotizadorInner() {
       subtitle={
         aliado
           ? "Equipos a su costo de compra. Genera Solutions SAS entra solo con la instalación."
-          : "3 kWp → 5.000 kWp · Propuesta comercial en segundos"
+          : "1 kWp → 5.000 kWp · Propuesta comercial en segundos"
       }
       actions={
         <>
+          <button type="button" className="os-btn os-btn-ghost" onClick={startBlankQuote}>
+            <FilePlus2 size={16} />
+            Nueva cotización
+          </button>
           {visibleQuotes.length > 0 ? (
             <div className="os-menu" ref={recentRef}>
               <button
@@ -1884,36 +2030,63 @@ function CotizadorInner() {
         estimate={estimateRequirement}
         seed={billSeed}
       />
-      {kits.length > 0 || !aliado ? (
-        <section className="os-kits print:hidden">
-          <div className="os-kits-head">
-            <span className="os-kits-label">
-              <Sparkles size={15} />
-              Empezar desde una plantilla
+      <section className="os-kits print:hidden">
+        <div className="os-kits-head">
+          <span className="os-kits-label">
+            <Sparkles size={15} />
+            Tipo de sistema
+          </span>
+          {aliado ? null : (
+            <span className="os-kits-links">
+              <Link href="/inventario">Catálogo</Link>
+              <Link href="/visita-tecnica">Visita técnica</Link>
             </span>
-            {aliado ? null : (
-              <span className="os-kits-links">
-                <Link href="/inventario">Catálogo</Link>
-                <Link href="/visita-tecnica">Visita técnica</Link>
-              </span>
-            )}
-          </div>
-          <div className="os-kits-list">
-            {kits.map((kit) => (
+          )}
+        </div>
+        <p className="os-kits-note">
+          {monthlyConsumption > 0
+            ? `Con ${numFmt.format(monthlyConsumption)} kWh/mes, las cotizaciones guardadas de cada rango se ordenan de la más parecida a la más distinta.`
+            : "Escribe el consumo en kWh/mes y aquí aparecen primero las cotizaciones guardadas con un consumo parecido."}
+        </p>
+        <div className="os-kits-list">
+          {QUOTE_SCALES.map((scale) => {
+            const inRange = quotesInScale(visibleQuotes, scale);
+            const ranked = rankQuotesByConsumption(inRange, monthlyConsumption, 1);
+            const closest = ranked[0];
+            const close =
+              closest && monthlyConsumption > 0
+                ? consumptionCloseness(closest.monthlyConsumption, monthlyConsumption)
+                : "";
+            return (
               <button
-                key={kit.id}
+                key={scale.id}
                 type="button"
                 className="os-kit"
-                onClick={() => applyKit(kit)}
-                title={kit.hint}
+                data-on={scaleId === scale.id ? "true" : undefined}
+                onClick={() => setScaleId((id) => (id === scale.id ? null : scale.id))}
               >
-                <span className="os-kit-name">{kit.name}</span>
-                <span className="os-kit-hint">{kit.hint}</span>
+                <span className="os-kit-name">{scale.name}</span>
+                <span className="os-kit-hint">{scale.hint}</span>
+                <span className="os-kit-meta">
+                  {inRange.length
+                    ? `${inRange.length} guardada${inRange.length === 1 ? "" : "s"}`
+                    : "Sin historial aún"}
+                  {closest && close ? ` · ${close}` : ""}
+                </span>
               </button>
-            ))}
-          </div>
-        </section>
-      ) : null}
+            );
+          })}
+        </div>
+        {scaleId ? (
+          <ScaleMatches
+            scale={QUOTE_SCALES.find((s) => s.id === scaleId)!}
+            quotes={visibleQuotes}
+            monthlyKwh={monthlyConsumption}
+            onStart={startScale}
+            onUse={applySimilar}
+          />
+        ) : null}
+      </section>
       {!aliado && marginRate < 12 ? (
         <div className="os-alert print:hidden" data-tone="warn" role="status">
           <AlertTriangle size={18} />
@@ -1951,8 +2124,7 @@ function CotizadorInner() {
                 type="button"
                 className="font-semibold underline"
                 onClick={() => {
-                  clearQuoteDraft();
-                  window.location.assign("/cotizador?nueva=1");
+                  startBlankQuote();
                 }}
               >
                 Empezar en blanco
@@ -2069,7 +2241,7 @@ function CotizadorInner() {
                 </div>
                 <input
                   type="range"
-                  min={3}
+                  min={1}
                   max={5000}
                   step={systemKwp < 100 ? 1 : systemKwp < 500 ? 5 : 25}
                   value={systemKwp}
@@ -2077,19 +2249,19 @@ function CotizadorInner() {
                   className="w-full accent-[#1f6b45]"
                 />
                 <div className="mt-1 flex justify-between text-[10px] text-[#8a7f70]">
-                  <span>3 kWp</span>
+                  <span>1 kWp</span>
                   <span>5.000 kWp</span>
                 </div>
                 <input
                   className="mt-2 w-full rounded-xl border border-[#d8d2c4] bg-[#fbfaf6] px-3 py-2 text-sm"
                   type="number"
-                  min={3}
+                  min={1}
                   max={5000}
                   value={systemKwp}
                   onChange={(e) => {
                     const v = Number(e.target.value);
                     if (Number.isFinite(v))
-                      changeSystemKwp(Math.min(5000, Math.max(3, v)));
+                      changeSystemKwp(Math.min(5000, Math.max(1, v)));
                   }}
                 />
               </label>
@@ -4571,6 +4743,65 @@ function QuoteFold({
         </div>
       ) : null}
     </section>
+  );
+}
+
+function ScaleMatches({
+  scale,
+  quotes,
+  monthlyKwh,
+  onStart,
+  onUse,
+}: {
+  scale: QuoteScale;
+  quotes: SavedQuote[];
+  monthlyKwh: number;
+  onStart: (scale: QuoteScale) => void;
+  onUse: (quote: SavedQuote) => void;
+}) {
+  const ranked = rankQuotesByConsumption(quotesInScale(quotes, scale), monthlyKwh, 4);
+  return (
+    <div className="os-scale-matches">
+      <div className="os-scale-matches-head">
+        <p>
+          <strong>{scale.name}</strong>
+          <span> · {scale.hint}</span>
+        </p>
+        <button type="button" className="os-btn os-btn-primary os-btn-sm" onClick={() => onStart(scale)}>
+          Armar {numFmt.format(scale.startKwp)} kWp
+        </button>
+      </div>
+      {ranked.length ? (
+        <ul>
+          {ranked.map((q) => {
+            const close = consumptionCloseness(q.monthlyConsumption, monthlyKwh);
+            return (
+              <li key={q.id}>
+                <div className="min-w-0">
+                  <p className="os-scale-name">{q.clientName || q.name}</p>
+                  <p className="os-scale-meta">
+                    {q.monthlyConsumption > 0
+                      ? `${numFmt.format(q.monthlyConsumption)} kWh/mes`
+                      : "Sin consumo"}
+                    {" · "}
+                    {numFmt.format(q.systemKwp)} kWp
+                    {q.clientCity ? ` · ${q.clientCity}` : ""}
+                    {close ? ` · ${close}` : ""}
+                  </p>
+                </div>
+                <button type="button" className="os-btn os-btn-ghost os-btn-sm" onClick={() => onUse(q)}>
+                  Usar este armado
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="os-scale-empty">
+          Todavía no hay cotizaciones guardadas en este rango. Al guardarlas, la próxima vez salen aquí ordenadas por el consumo.
+        </p>
+      )}
+    </div>
   );
 }
 
