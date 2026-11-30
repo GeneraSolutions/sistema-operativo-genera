@@ -167,7 +167,7 @@ export function AppShell({
           {actions ? <div className="os-page-actions print:hidden">{actions}</div> : null}
         </div>
         {pathname.startsWith("/cotizador") ? (
-          <div className="os-subtabs mb-5 flex flex-wrap gap-1 rounded-xl bg-[#0f2a1f] p-1 print:hidden">
+          <div className="os-subtabs mb-5 flex flex-nowrap gap-1 rounded-xl bg-[#0f2a1f] p-1 print:hidden">
             <Link
               href="/cotizador"
               className={`os-subtab rounded-lg px-4 py-2 text-sm font-semibold ${

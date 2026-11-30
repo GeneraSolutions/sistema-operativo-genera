@@ -3425,14 +3425,6 @@ html[data-look="operativo"] .os-cmd {
     animation: none;
   }
 
-  .os-shell-main:has(> .os-mobilebar) {
-    padding-bottom: 6rem;
-  }
-
-  .os-shell-main:has(> .os-mobilebar) > .os-toast {
-    bottom: 5.25rem;
-  }
-
   .os-visit-bar {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -7046,5 +7038,149 @@ html[data-look="operativo"] .os-login-card {
   #informe-tecnico {
     break-inside: avoid;
     box-shadow: none !important;
+  }
+}
+
+/* ───────────── PWA / celular: nada queda tapado ni cortado ───────────── */
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+img,
+video,
+canvas,
+svg {
+  max-width: 100%;
+}
+
+@media (max-width: 959.98px) {
+  html:is([data-look="moderno"], [data-look="operativo"]) .os-shell-main {
+    max-width: 100%;
+    padding: 0.85rem 0.85rem
+      calc(1.25rem + env(safe-area-inset-bottom, 0px));
+    padding-left: max(0.85rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.85rem, env(safe-area-inset-right, 0px));
+  }
+
+  /* La barra fija de Visitas tapa el final: hay que reservar espacio
+     con la misma especificidad que el padding del look Moderno. */
+  html:is([data-look="moderno"], [data-look="operativo"])
+    .os-shell-main:has(> .os-mobilebar) {
+    padding-bottom: calc(6.25rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  html:is([data-look="moderno"], [data-look="operativo"])
+    .os-shell-main:has(> .os-mobilebar)
+    > .os-toast {
+    bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .os-page-head {
+    gap: 0.75rem;
+    margin-bottom: 1.1rem;
+  }
+
+  .os-page-title {
+    font-size: 1.35rem;
+    line-height: 1.2;
+    word-break: break-word;
+  }
+
+  .os-page-actions {
+    width: 100%;
+  }
+
+  .os-page-actions .os-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 40px;
+  }
+
+  /* Pestañas Planta / Solo equipos / Servicios: se deslizan, no se cortan */
+  html:is([data-look="moderno"], [data-look="operativo"]) .os-shell-main .os-subtabs,
+  .os-subtabs {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+
+  .os-subtabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .os-subtab {
+    flex: 1 0 auto;
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  /* Pasos del cotizador: una columna en pantallas muy estrechas */
+  .os-steps-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .os-step {
+    padding: 0.55rem 0.65rem;
+  }
+
+  .os-quote-sum {
+    top: calc(0.5rem + env(safe-area-inset-top, 0px));
+  }
+
+  /* Mapas Leaflet: el contenedor recorta los tiles que sobresalen */
+  .leaflet-container {
+    max-width: 100%;
+    border-radius: inherit;
+  }
+
+  /* En iOS, inputs < 16px hacen zoom al enfocar */
+  html:is([data-look="moderno"], [data-look="operativo"])
+    :is(.os-shell-main, .os-login)
+    :is(
+      input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+      select,
+      textarea
+    ) {
+    font-size: 16px;
+  }
+
+  /* Tablas anchas: se desplazan en horizontal sin romper la página */
+  .os-shell-main table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .gq-photo img {
+    height: min(15rem, 42vw);
+  }
+
+  .gq-cover h1 {
+    max-width: none;
+    font-size: clamp(1.85rem, 11vw, 3rem);
+  }
+}
+
+/* App instalada (PWA): respeta notch y barra de inicio del celular */
+@media (display-mode: standalone), (display-mode: window-controls-overlay) {
+  .os-topbar {
+    padding-top: max(0.65rem, env(safe-area-inset-top, 0px));
+  }
+
+  html:is([data-look="moderno"], [data-look="operativo"]) .os-shell-main {
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  html:is([data-look="moderno"], [data-look="operativo"])
+    .os-shell-main:has(> .os-mobilebar) {
+    padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
   }
 }
