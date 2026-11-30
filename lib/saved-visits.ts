@@ -82,6 +82,24 @@ export function saveVisitSnapshot(input: {
   return stored;
 }
 
+/** Trae a este equipo una visita que nació en la nube (p. ej. de un formulario por enlace). */
+export function importSavedVisit(record: SavedVisit): SavedVisit {
+  const all = loadSavedVisits();
+  const existing = all.find((v) => v.id === record.id);
+  if (existing) return existing;
+  const stored = compactVisit(record);
+  const next = [stored, ...all].slice(0, 40);
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+  } catch {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify(next.map((v) => ({ ...v, visit: { ...v.visit, photos: [] } })))
+    );
+  }
+  return stored;
+}
+
 export function deleteSavedVisit(id: string): void {
   localStorage.setItem(
     KEY,

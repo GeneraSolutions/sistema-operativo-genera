@@ -67,6 +67,14 @@ export interface SiteVisit {
   photos: SiteVisitPhoto[];
   energyBill?: EnergyBill;
   updatedAt: string;
+  /** "cliente": lo diligenció el cliente (o un aliado) por enlace, sin visita técnica. */
+  origin?: "tecnico" | "cliente";
+  /** Solicitud (formulario por enlace) de la que nació esta visita. */
+  intakeId?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  /** Datos del cliente aún por confirmar en la visita. */
+  toConfirm?: string[];
 }
 
 export interface StoredSiteVisit {

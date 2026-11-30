@@ -42,9 +42,11 @@ import {
   attachVisitToLead,
   loadLeads,
   persistLeadsCloud,
+  pinOpenLead,
 } from "@/lib/pipeline";
 import { takeNewFlag } from "@/lib/os-command";
 import { EnergyBillPanel } from "@/components/EnergyBillPanel";
+import { IntakePanel } from "@/components/visita/IntakePanel";
 import { emptyEnergyBill } from "@/lib/energy-bill";
 
 function sortedVisits() {
@@ -235,6 +237,23 @@ export default function VisitaTecnicaPage() {
     router.push("/cotizador?visita=1");
   }
 
+  /** Una solicitud por enlace ya quedó importada: ábrela como visita. */
+  function openFromIntake(visitId: string) {
+    setSavedVisits(sortedVisits());
+    openSaved(visitId);
+  }
+
+  /** Cotiza directo con lo que respondió el cliente. */
+  function quoteFromIntake(visitId: string, leadId: string, kwp: number) {
+    const archived = getSavedVisit(visitId);
+    if (!archived) return;
+    saveStoredSiteVisit({ visit: archived.visit, linked: true });
+    pinOpenLead(leadId);
+    const params = new URLSearchParams({ nueva: "1", visita: "1" });
+    if (kwp >= 3 && kwp <= 5000) params.set("kwp", String(kwp));
+    router.push(`/cotizador?${params.toString()}`);
+  }
+
   function exportPdf() {
     persist(visit, linked);
     window.print();
@@ -401,6 +420,29 @@ export default function VisitaTecnicaPage() {
           </span>
         </button>
       </div>
+
+      <IntakePanel onOpenVisit={openFromIntake} onStartQuote={quoteFromIntake} />
+
+      {visit.origin === "cliente" ? (
+        <div className="print:hidden mb-4 rounded-2xl border border-[#c2410c]/40 bg-[#fff8f1] p-4 text-sm">
+          <p className="font-semibold text-[#9a3412]">
+            Visita preliminar · la llenó el cliente por enlace
+            {visit.contactPhone ? ` · ${visit.contactPhone}` : ""}
+            {visit.contactEmail ? ` · ${visit.contactEmail}` : ""}
+          </p>
+          <p className="mt-1 text-[#6b4a2f]">
+            Estos datos no se han verificado en sitio. Revisa y corrige durante la visita, luego
+            guarda.
+          </p>
+          {visit.toConfirm?.length ? (
+            <ul className="mt-2 list-inside list-disc text-[#6b4a2f]">
+              {visit.toConfirm.map((m) => (
+                <li key={m}>{m}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="grid gap-4">
         <VisitCard id="v-general" title="Datos generales" defaultOpen done={sectionDone("v-general")}>

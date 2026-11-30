@@ -36,6 +36,8 @@ export interface CommercialLead {
   quoteId?: string;
   quoteName?: string;
   visitId?: string;
+  /** Solicitud (formulario por enlace) que originó este lead. */
+  intakeId?: string;
   obraId?: string;
   updatedAt: string;
 }
@@ -127,6 +129,17 @@ export function upsertLead(lead: CommercialLead): CommercialLead[] {
   ].slice(0, 120);
   localStorage.setItem(KEY, JSON.stringify(next));
   return next;
+}
+
+/** Trae un lead de la nube a este equipo sin pisar uno local ya existente. */
+export function importLeadIfMissing(lead: CommercialLead): CommercialLead {
+  const existing = loadLeads().find((l) => l.id === lead.id);
+  if (existing) return existing;
+  localStorage.setItem(
+    KEY,
+    JSON.stringify([lead, ...loadLeads()].slice(0, 120))
+  );
+  return lead;
 }
 
 export function deleteLead(id: string): CommercialLead[] {
