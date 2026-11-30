@@ -13,6 +13,11 @@ import {
   type DirectoryUser,
 } from "@/lib/auth/directory-cookie";
 import type { SessionUser } from "@/lib/auth/session";
+import {
+  isRetiredUser,
+  releaseRetiredUsername,
+  withoutRetiredUsers,
+} from "@/lib/auth/retired-users";
 import { persistGet, persistSet } from "@/lib/persist";
 
 export const DEFAULT_CEO_USERNAME = "camilo";
@@ -159,11 +164,7 @@ function mergeUserLists(
 }
 
 function dropTombstones(users: StoredUser[], deleted: string[]): StoredUser[] {
-  if (!deleted.length) return users;
-  const banned = new Set(deleted.map((x) => x.toLowerCase()));
-  return users.filter(
-    (u) => !banned.has(u.id.toLowerCase()) && !banned.has(u.username.toLowerCase())
-  );
+  return withoutRetiredUsers(users, deleted);
 }
 
 async function readDeletedIds(): Promise<string[]> {
@@ -174,6 +175,14 @@ async function readDeletedIds(): Promise<string[]> {
 async function rememberDeleted(id: string, username: string): Promise<void> {
   const current = await readDeletedIds();
   const next = [...new Set([...current, id, username.toLowerCase()])];
+  await persistSet(DELETED_USERS_KEY, next);
+}
+
+/** El username vuelve a estar libre. El id eliminado sigue sin poder resucitar. */
+async function releaseDeletedUsername(username: string): Promise<void> {
+  const current = await readDeletedIds();
+  const next = releaseRetiredUsername(current, username);
+  if (next.length === current.length) return;
   await persistSet(DELETED_USERS_KEY, next);
 }
 
@@ -280,11 +289,30 @@ export async function createUser(input: {
   if (!username || !input.password || input.password.length < 8) {
     throw new Error("Usuario y clave de al menos 8 caracteres son obligatorios.");
   }
+  const retiredBefore = await readDeletedIds();
+  const nameWasRetired = retiredBefore.some(
+    (entry) => entry.trim().toLowerCase() === username
+  );
+  await releaseDeletedUsername(username);
   const users = await readUsers();
-  if (users.some((u) => u.username === username)) {
+  const existingIdx = users.findIndex((u) => u.username === username);
+  if (existingIdx >= 0 && !nameWasRetired) {
     throw new Error("Ese usuario ya existe.");
   }
   const { hash, salt } = hashPassword(input.password);
+  if (existingIdx >= 0) {
+    const next: StoredUser = {
+      ...users[existingIdx],
+      name: input.name.trim() || users[existingIdx].name,
+      role: input.role,
+      active: true,
+      passwordHash: hash,
+      passwordSalt: salt,
+    };
+    users[existingIdx] = next;
+    await writeUsers(users);
+    return toPublicUser(next);
+  }
   const user: StoredUser = {
     id: crypto.randomUUID(),
     username,
@@ -361,6 +389,9 @@ export async function upsertDirectoryFromSession(session: {
 }): Promise<void> {
   const users = await readUsers();
   const key = session.username.trim().toLowerCase();
+  if (isRetiredUser({ id: session.id, username: key }, await readDeletedIds())) {
+    return;
+  }
   const existing = users.find((u) => u.username === key || u.id === session.id);
   if (existing) {
     if (existing.name === session.name && existing.role === session.role) return;
@@ -390,12 +421,8 @@ export async function syncDirectoryUsers(
 ): Promise<PublicUser[]> {
   const current = await readUsers();
   const deleted = await readDeletedIds();
-  const banned = new Set(deleted.map((x) => x.toLowerCase()));
   const fresh = incoming.filter(
-    (u) =>
-      u?.username &&
-      !banned.has(u.id?.toLowerCase?.() || "") &&
-      !banned.has(u.username.toLowerCase())
+    (u) => u?.username && !isRetiredUser(u, deleted)
   );
   const known = new Set(current.map((u) => u.username));
   // Solo recupera usuarios que el servidor aún no tiene. No reescribe active ni revive borrados.
