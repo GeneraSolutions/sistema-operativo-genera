@@ -7292,24 +7292,37 @@ svg {
     max-width: 100%;
   }
 
-  /* "Más" se abre dentro de la pantalla, no hacia afuera */
-  .os-page-head {
-    position: relative;
+  /* La entrada con transform hace que un menú fijo se mida
+     contra la cabecera y no contra la pantalla. */
+  html:is([data-look="moderno"], [data-look="operativo"]) .os-shell-main > * {
+    animation: none;
+    transform: none;
   }
 
-  .os-page-actions .os-menu {
-    position: static;
+  /* Más, Recientes y el resto: hoja dentro de la pantalla.
+     El botón queda a la izquierda y un panel absoluto se sale por
+     ese lado; el celular recorta el desborde y no deja deslizar. */
+  .os-page-head:has(.os-menu-pop) {
+    z-index: 70;
   }
 
-  .os-page-actions .os-menu-pop {
-    position: absolute;
-    top: calc(100% - 0.4rem);
-    left: 0;
-    right: 0;
+  .os-menu-pop {
+    position: fixed;
+    z-index: 80;
+    top: auto;
+    bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+    left: max(0.75rem, env(safe-area-inset-left, 0px));
+    right: max(0.75rem, env(safe-area-inset-right, 0px));
     width: auto;
     max-width: none;
-    max-height: min(70vh, 24rem);
+    max-height: min(70dvh, 26rem);
     overflow: auto;
+    transform: none;
+    animation: none;
+  }
+
+  .os-shell-main:has(> .os-mobilebar) .os-menu-pop {
+    bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
   }
 
   .gq-photo img {
