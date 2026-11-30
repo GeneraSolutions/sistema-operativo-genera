@@ -1,4 +1,4 @@
-import { persistGet, persistSet } from "@/lib/persist";
+import { persistDelete, persistGet, persistSet } from "@/lib/persist";
 import type { SavedQuote } from "@/lib/saved-quotes";
 import { mergeQuotes } from "@/lib/saved-quotes";
 import type { SavedVisit } from "@/lib/saved-visits";
@@ -24,6 +24,7 @@ import {
 } from "@/lib/solarwin";
 
 const QUOTES_KEY = "genera:archivo-quotes";
+const DELETED_QUOTES_KEY = "genera:archivo-quote-deleted";
 const VISITS_KEY = "genera:archivo-visits";
 const QUOTE_IDS_KEY = "genera:archivo-quote-ids";
 const VISIT_IDS_KEY = "genera:archivo-visit-ids";
@@ -38,6 +39,51 @@ const SOLARWIN_KEY = "genera:archivo-solarwin";
 
 function quoteItemKey(id: string) {
   return `genera:archivo-quote:${id}`;
+}
+
+type DeletedQuoteMark = { id: string; at: string };
+
+async function loadDeletedQuoteMarks(): Promise<DeletedQuoteMark[]> {
+  const stored = await persistGet<DeletedQuoteMark[]>(DELETED_QUOTES_KEY);
+  return Array.isArray(stored)
+    ? stored.filter((row) => row && typeof row.id === "string" && typeof row.at === "string")
+    : [];
+}
+
+function deletedAtOf(marks: DeletedQuoteMark[], id: string): number | null {
+  const mark = marks.find((row) => row.id === id);
+  if (!mark) return null;
+  const at = Date.parse(mark.at);
+  return Number.isFinite(at) ? at : null;
+}
+
+/** Una copia guardada antes del borrado no puede volver a escribirse. */
+function quoteStillDeleted(quote: SavedQuote, marks: DeletedQuoteMark[]): boolean {
+  const at = deletedAtOf(marks, quote.id);
+  if (at == null) return false;
+  const saved = Date.parse(quote.savedAt);
+  return !Number.isFinite(saved) || saved <= at;
+}
+
+async function rememberDeletedQuoteMark(id: string): Promise<DeletedQuoteMark[]> {
+  const at = new Date().toISOString();
+  const current = await loadDeletedQuoteMarks();
+  const next = [{ id, at }, ...current.filter((row) => row.id !== id)].slice(0, 400);
+  await persistSet(DELETED_QUOTES_KEY, next);
+  const again = await loadDeletedQuoteMarks();
+  if (again.some((row) => row.id === id)) return again;
+  const repaired = [{ id, at }, ...again.filter((row) => row.id !== id)].slice(0, 400);
+  await persistSet(DELETED_QUOTES_KEY, repaired);
+  return repaired;
+}
+
+async function forgetDeletedQuoteMark(id: string): Promise<void> {
+  const current = await loadDeletedQuoteMarks();
+  if (!current.some((row) => row.id === id)) return;
+  await persistSet(
+    DELETED_QUOTES_KEY,
+    current.filter((row) => row.id !== id)
+  );
 }
 
 function visitItemKey(id: string) {
@@ -57,18 +103,24 @@ function slimQuote(quote: SavedQuote): SavedQuote {
 }
 
 export async function loadArchivoQuotes(): Promise<SavedQuote[]> {
+  const marks = await loadDeletedQuoteMarks();
   const ids = await persistGet<string[]>(QUOTE_IDS_KEY);
   if (Array.isArray(ids) && ids.length) {
+    const liveIds = ids.filter((id) => deletedAtOf(marks, id) == null);
     const rows = await Promise.all(
-      ids.map((id) => persistGet<SavedQuote>(quoteItemKey(id)))
+      liveIds.map((id) => persistGet<SavedQuote>(quoteItemKey(id)))
     );
-    const found = rows.filter((q): q is SavedQuote => Boolean(q?.id));
-    if (found.length) {
-      return mergeQuotes(found, []);
-    }
+    const found = rows.filter((q): q is SavedQuote => {
+      if (!q?.id) return false;
+      return !quoteStillDeleted(q, marks);
+    });
+    if (found.length) return mergeQuotes(found, []);
   }
+  if (Array.isArray(ids) && ids.length === 0) return [];
   const legacy = await persistGet<SavedQuote[]>(QUOTES_KEY);
-  return Array.isArray(legacy) ? legacy : [];
+  return Array.isArray(legacy)
+    ? legacy.filter((q) => q?.id && !quoteStillDeleted(q, marks))
+    : [];
 }
 
 export async function loadArchivoVisits(): Promise<SavedVisit[]> {
@@ -87,8 +139,10 @@ export async function loadArchivoVisits(): Promise<SavedVisit[]> {
 }
 
 async function rememberQuoteId(id: string) {
+  const marks = await loadDeletedQuoteMarks();
+  if (deletedAtOf(marks, id) != null) return;
   const ids = (await persistGet<string[]>(QUOTE_IDS_KEY)) ?? [];
-  const next = [id, ...ids.filter((x) => x !== id)].slice(0, 80);
+  const next = [id, ...ids.filter((x) => x !== id && deletedAtOf(marks, x) == null)].slice(0, 80);
   await persistSet(QUOTE_IDS_KEY, next);
 }
 
@@ -99,6 +153,9 @@ async function rememberVisitId(id: string) {
 }
 
 export async function upsertArchivoQuote(quote: SavedQuote): Promise<SavedQuote[]> {
+  const marks = await loadDeletedQuoteMarks();
+  if (quoteStillDeleted(quote, marks)) return loadArchivoQuotes();
+  if (deletedAtOf(marks, quote.id) != null) await forgetDeletedQuoteMark(quote.id);
   const compact = slimQuote(quote);
   await persistSet(quoteItemKey(compact.id), compact);
   await rememberQuoteId(compact.id);
@@ -106,15 +163,28 @@ export async function upsertArchivoQuote(quote: SavedQuote): Promise<SavedQuote[
 }
 
 export async function upsertArchivoQuotes(quotes: SavedQuote[]): Promise<SavedQuote[]> {
-  const compact = quotes.filter((q) => q?.id).map(slimQuote);
+  const marks = await loadDeletedQuoteMarks();
+  const compact = quotes
+    .filter((q) => q?.id && !quoteStillDeleted(q, marks))
+    .map(slimQuote);
   if (!compact.length) return loadArchivoQuotes();
+  await Promise.all(
+    compact
+      .filter((quote) => deletedAtOf(marks, quote.id) != null)
+      .map((quote) => forgetDeletedQuoteMark(quote.id))
+  );
   await Promise.all(
     compact.map((quote) => persistSet(quoteItemKey(quote.id), quote))
   );
+  const marksNow = await loadDeletedQuoteMarks();
+  const alive = compact.filter((quote) => !quoteStillDeleted(quote, marksNow));
   const ids = (await persistGet<string[]>(QUOTE_IDS_KEY)) ?? [];
   const next = [
-    ...compact.map((q) => q.id),
-    ...ids.filter((id) => !compact.some((q) => q.id === id)),
+    ...alive.map((q) => q.id),
+    ...ids.filter(
+      (id) =>
+        deletedAtOf(marksNow, id) == null && !alive.some((q) => q.id === id)
+    ),
   ].slice(0, 80);
   await persistSet(QUOTE_IDS_KEY, next);
   return loadArchivoQuotes();
@@ -200,10 +270,19 @@ export async function upsertArchivoVisits(visits: SavedVisit[]): Promise<SavedVi
 }
 
 export async function removeArchivoQuote(id: string): Promise<SavedQuote[]> {
+  const marks = await rememberDeletedQuoteMark(id);
   const ids = ((await persistGet<string[]>(QUOTE_IDS_KEY)) ?? []).filter(
-    (x) => x !== id
+    (x) => x !== id && deletedAtOf(marks, x) == null
   );
   await persistSet(QUOTE_IDS_KEY, ids);
+  await persistDelete(quoteItemKey(id));
+  const legacy = await persistGet<SavedQuote[]>(QUOTES_KEY);
+  if (Array.isArray(legacy) && legacy.some((q) => q?.id === id)) {
+    await persistSet(
+      QUOTES_KEY,
+      legacy.filter((q) => q?.id && q.id !== id && !quoteStillDeleted(q, marks))
+    );
+  }
   return loadArchivoQuotes();
 }
 

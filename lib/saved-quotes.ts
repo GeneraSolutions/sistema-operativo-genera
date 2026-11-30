@@ -104,7 +104,61 @@ export interface SavedQuote {
 
 const KEY = "genera.saved-quotes.v1";
 const LINES_KEY = "genera.quote-lines.v1";
+const DELETED_KEY = "genera.deleted-quote-ids";
 export const ACTIVE_QUOTE_KEY = "genera:active-quote";
+
+type DeletedQuoteMark = { id: string; at: string };
+
+function loadDeletedQuoteMarks(): DeletedQuoteMark[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(DELETED_KEY) || "[]") as DeletedQuoteMark[];
+    return Array.isArray(parsed)
+      ? parsed.filter((row) => row && typeof row.id === "string" && typeof row.at === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Momento del borrado. Una copia más vieja no puede volver a entrar. */
+export function quoteDeletedAt(id: string): number | null {
+  const mark = loadDeletedQuoteMarks().find((row) => row.id === id);
+  if (!mark) return null;
+  const at = Date.parse(mark.at);
+  return Number.isFinite(at) ? at : null;
+}
+
+export function isQuoteSuppressed(quote: { id?: string; savedAt?: string }): boolean {
+  if (!quote.id) return false;
+  const deletedAt = quoteDeletedAt(quote.id);
+  if (deletedAt == null) return false;
+  const saved = Date.parse(quote.savedAt || "");
+  return !Number.isFinite(saved) || saved <= deletedAt;
+}
+
+export function rememberDeletedQuote(id: string, at = new Date().toISOString()): void {
+  if (typeof window === "undefined" || !id) return;
+  const next = [
+    { id, at },
+    ...loadDeletedQuoteMarks().filter((row) => row.id !== id),
+  ].slice(0, 400);
+  try {
+    localStorage.setItem(DELETED_KEY, JSON.stringify(next));
+  } catch {
+    /* el cupo del navegador no debe impedir el borrado local */
+  }
+}
+
+function forgetDeletedQuote(id: string): void {
+  if (typeof window === "undefined" || !id) return;
+  const next = loadDeletedQuoteMarks().filter((row) => row.id !== id);
+  try {
+    localStorage.setItem(DELETED_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore */
+  }
+}
 
 export function cloneQuoteLines(
   lines: QuoteLineInput[] | undefined | null
@@ -222,7 +276,7 @@ function pickRicher(newer: SavedQuote, older: SavedQuote): SavedQuote {
 export function mergeQuotes(local: SavedQuote[], remote: SavedQuote[]): SavedQuote[] {
   const byId = new Map<string, SavedQuote>();
   for (const q of [...remote, ...local]) {
-    if (!q?.id) continue;
+    if (!q?.id || isQuoteSuppressed(q)) continue;
     const prev = byId.get(q.id);
     if (!prev) {
       byId.set(q.id, q);
@@ -291,6 +345,18 @@ export function saveQuoteSnapshot(
   quote: SavedQuote,
   opts?: { replaceLines?: boolean }
 ): SavedQuote {
+  if (quote.id && isQuoteSuppressed(quote)) {
+    try {
+      localStorage.setItem(
+        KEY,
+        JSON.stringify(loadSavedQuotes().filter((q) => q.id !== quote.id))
+      );
+    } catch {
+      /* ignore */
+    }
+    return quote;
+  }
+  if (quote.id) forgetDeletedQuote(quote.id);
   const incoming = cloneQuoteLines(quote.quoteLines);
   const existing = quote.id ? getStoredQuoteLines(quote.id) : undefined;
   const replace = opts?.replaceLines !== false;
@@ -320,6 +386,7 @@ export function saveQuoteSnapshot(
 }
 
 export function deleteSavedQuote(id: string): void {
+  rememberDeletedQuote(id);
   localStorage.setItem(
     KEY,
     JSON.stringify(loadSavedQuotes().filter((q) => q.id !== id))

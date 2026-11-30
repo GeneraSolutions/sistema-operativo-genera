@@ -1974,12 +1974,10 @@ function CotizadorInner() {
                           if (!confirm(`¿Eliminar la cotización guardada "${q.name}"?`)) return;
                           deleteSavedQuote(q.id);
                           setSavedQuotes(loadSavedQuotes());
-                          if (aliado) {
-                            void fetch(
-                              `/api/archivo?quote=${encodeURIComponent(q.id)}`,
-                              { method: "DELETE" }
-                            );
-                          }
+                          void fetch(
+                            `/api/archivo?quote=${encodeURIComponent(q.id)}`,
+                            { method: "DELETE" }
+                          );
                         }}
                       >
                         <Trash2 size={14} />

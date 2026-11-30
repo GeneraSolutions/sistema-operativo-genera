@@ -242,7 +242,7 @@ export default function ArchivoPage() {
   function removeQuote(id: string) {
     if (!confirm("¿Quitar esta cotización del archivo?")) return;
     deleteSavedQuote(id);
-    void fetch(`/api/archivo?quote=${id}`, { method: "DELETE" });
+    void fetch(`/api/archivo?quote=${encodeURIComponent(id)}`, { method: "DELETE" });
     refresh();
     setFlash("Cotización eliminada del archivo.");
   }
