@@ -69,6 +69,7 @@ export default function EquipoPage() {
   const [menu, setMenu] = useState(false);
   const [panel, setPanel] = useState<"new" | "cargos" | "install" | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const loadGen = useRef(0);
   const [form, setForm] = useState({
     name: "",
     username: "",
@@ -90,21 +91,34 @@ export default function EquipoPage() {
   const selected = users.find((u) => u.id === selectedId) ?? null;
   const activeCount = users.filter((u) => u.active).length;
 
-  async function load() {
+  async function load(pin?: TeamUser) {
+    const gen = ++loadGen.current;
     try {
       const res = await fetch("/api/auth/users", { cache: "no-store" });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (gen !== loadGen.current) return;
       if (!res.ok) {
         const cached = readTeamCache();
         if (cached.length) setUsers(cached);
         setError(data.error || "No se pudo cargar el equipo");
         return;
       }
-      const fromApi = (data.users as TeamUser[]) ?? [];
+      let fromApi = (data.users as TeamUser[]) ?? [];
+      if (
+        pin &&
+        !fromApi.some(
+          (u) =>
+            u.id === pin.id ||
+            u.username.toLowerCase() === pin.username.toLowerCase()
+        )
+      ) {
+        fromApi = applyUser(fromApi, pin);
+      }
       setUsers(fromApi);
       writeTeamCache(fromApi);
       if (data.roles) setRoles(data.roles);
     } catch {
+      if (gen !== loadGen.current) return;
       const cached = readTeamCache();
       if (cached.length) setUsers(cached);
       setError("No se pudo cargar el equipo");
@@ -164,6 +178,7 @@ export default function EquipoPage() {
     const data = await res.json();
     if (!res.ok) {
       setError(data.error || "No se pudo crear");
+      void load();
       return;
     }
     if (data.user) {
@@ -175,7 +190,7 @@ export default function EquipoPage() {
     if (data.user?.id) setSelectedId(data.user.id);
     setPanel(null);
     setOk(`Usuario ${data.user.username} creado.`);
-    void load();
+    void load(data.user);
   }
 
   async function patch(id: string, body: Record<string, unknown>) {
@@ -204,7 +219,12 @@ export default function EquipoPage() {
   }
 
   async function remove(id: string) {
-    if (!confirm("¿Eliminar este usuario? No volverá a aparecer al recargar.")) return;
+    if (
+      !confirm(
+        "¿Eliminar este usuario? Deja de entrar. Puede crearlo de nuevo con el mismo usuario."
+      )
+    )
+      return;
     setError("");
     setOk("");
     const res = await fetch(`/api/auth/users/${id}`, { method: "DELETE" });
