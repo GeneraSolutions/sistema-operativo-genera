@@ -207,6 +207,34 @@ const CITY_SKIP = new Set([
   "modulos",
 ]);
 
+/** Ciudad escrita como «ciudad de X» o «en Medellín», si el atlas la reconoce. */
+function cityMentioned(folded: string): string | null {
+  const named = [...folded.matchAll(/ciudad de\s+([a-zñ]+)/g)].pop()?.[1];
+  if (named) return named;
+  const moved = [...folded.matchAll(/(?:cambiala|ponla|pasala|dejala)\s+(?:a|en)\s+([a-zñ]{4,})/g)].pop()?.[1];
+  if (moved && matchStationByCity(moved)) return moved;
+  const places = [...folded.matchAll(/\ben\s+([a-zñ]{4,})\b/g)].reverse();
+  for (const place of places) {
+    if (CITY_SKIP.has(place[1])) continue;
+    if (matchStationByCity(place[1])) return place[1];
+  }
+  return null;
+}
+
+function labelCity(foldedName: string, stationName?: string | null): string {
+  if (stationName) {
+    const hit = stationName.split(/[\s,.-]+/).find((word) => {
+      const plain = word
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
+      return plain === foldedName;
+    });
+    if (hit) return hit;
+  }
+  return foldedName.charAt(0).toUpperCase() + foldedName.slice(1);
+}
+
 interface Revision {
   heard: string[];
   monthlyKwh?: number;
@@ -265,21 +293,8 @@ function readRevision(note: string, inventory: InventoryItem[]): Revision {
     }
   }
 
-  let city: string | undefined;
-  const named = [...folded.matchAll(/ciudad de\s+([a-zñ]+)/g)].pop();
-  const moved = [...folded.matchAll(/(?:cambiala|ponla|pasala|dejala)\s+(?:a|en)\s+([a-zñ]{4,})/g)].pop();
-  const candidate = named?.[1] ?? moved?.[1];
-  if (candidate && matchStationByCity(candidate)) city = candidate;
-  if (!city) {
-    const places = [...folded.matchAll(/\ben\s+([a-zñ]{4,})\b/g)].reverse();
-    for (const place of places) {
-      if (CITY_SKIP.has(place[1])) continue;
-      if (matchStationByCity(place[1])) {
-        city = place[1];
-        break;
-      }
-    }
-  }
+  const mentioned = cityMentioned(folded);
+  const city = mentioned && matchStationByCity(mentioned) ? mentioned : undefined;
   if (city) heard.push(`ciudad ${city.charAt(0).toUpperCase()}${city.slice(1)}`);
 
   const dropBattery =
@@ -391,9 +406,9 @@ export function draftRequirement(
     gaps.push("No leí el consumo del mes. Escríbalo como 600 kWh mes, aunque no diga «al mes».");
   }
 
-  const cityWord = folded.match(/ciudad de\s+([a-zñ]+)/);
-  let station = cityWord ? matchStationByCity(cityWord[1]) : null;
-  let cityName = cityWord ? cityWord[1].charAt(0).toUpperCase() + cityWord[1].slice(1) : null;
+  const cityWord = cityMentioned(folded);
+  let station = cityWord ? matchStationByCity(cityWord) : null;
+  let cityName = cityWord ? labelCity(cityWord, station?.name) : null;
   let hspFromCity = Boolean(station);
   let hsp = station
     ? Math.round((station.annualWh / 1000) * 100) / 100
@@ -427,7 +442,7 @@ export function draftRequirement(
     }
     if (rev.city) {
       const next = matchStationByCity(rev.city);
-      cityName = rev.city.charAt(0).toUpperCase() + rev.city.slice(1);
+      cityName = labelCity(rev.city, next?.name);
       if (next) {
         station = next;
         hspFromCity = true;
@@ -587,7 +602,12 @@ export function draftRequirement(
     );
   }
 
-  const steps: BriefStep[] = [];
+  const steps: BriefStep[] = [
+    {
+      title: "Ing. Sofía Vargas",
+      body: "Dimensioné de una vez con el consumo del recibo o del pedido, el inventario y la doctrina. Las instrucciones fijas mandan. Una instrucción adicional las reemplaza en el punto que contradiga.",
+    },
+  ];
   if (cityName && station) {
     steps.push({
       title: "Lugar",

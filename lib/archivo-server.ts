@@ -351,7 +351,7 @@ export async function removeArchivoLead(id: string): Promise<CommercialLead[]> {
 
 function asDoctrine(raw: unknown): SizingDoctrine | null {
   if (!raw || typeof raw !== "object") return null;
-  const src = raw as { lessons?: unknown; prefs?: unknown };
+  const src = raw as { lessons?: unknown; prefs?: unknown; charter?: unknown };
   const lessons = Array.isArray(src.lessons)
     ? src.lessons.filter(
         (row): row is SizingDoctrine["lessons"][number] =>
@@ -364,6 +364,7 @@ function asDoctrine(raw: unknown): SizingDoctrine | null {
       )
     : [];
   return {
+    charter: typeof src.charter === "string" ? src.charter.trim().slice(0, 4000) : "",
     lessons: lessons.slice(0, 80),
     prefs:
       src.prefs && typeof src.prefs === "object"
@@ -381,6 +382,7 @@ export async function upsertArchivoSizingDoctrine(
   incoming: SizingDoctrine
 ): Promise<SizingDoctrine> {
   const current = (await loadArchivoSizingDoctrine()) ?? {
+    charter: "",
     lessons: [],
     prefs: {},
   };

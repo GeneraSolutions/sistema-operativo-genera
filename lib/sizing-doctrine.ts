@@ -38,7 +38,20 @@ export interface SizingLesson {
   createdAt: string;
 }
 
+/** Lo que Sofía aplica siempre, salvo que una instrucción adicional lo cambie. */
+export const SOFIA_CHARTER = `Instrucciones fijas de la Ing. Sofía Vargas.
+1. El consumo del mes manda. Sale del recibo (promedio si viene) o del pedido, en kWh. Si escriben kW al mes, léelo como kWh.
+2. La planta cubre ese consumo. Redondea paneles hacia arriba: el módulo no se parte.
+3. Horas de sol: la ciudad del pedido si está en el atlas. Si no hay ciudad, usa las horas del cotizador.
+4. Equipos solo del inventario activo. Panel, estructura de cubierta, cableado y protecciones: el predeterminado, salvo una instrucción adicional.
+5. Inversor: el más pequeño del inventario que cubra los kWp. Casa o uso de noche: híbrido.
+6. Batería solo si el pedido dice noche o una instrucción adicional la pide. Sin medición de noche, toma la mitad del día. Deja la batería al 90% utilizable.
+7. No inventes marcas ni cantidades fuera del inventario.
+8. Una instrucción adicional reemplaza el punto que contradiga. La más reciente gana.`;
+
 export interface SizingDoctrine {
+  /** Instrucciones fijas. Vacío: Sofía usa las de fábrica. */
+  charter: string;
   lessons: SizingLesson[];
   prefs: SizingPrefs;
 }
@@ -67,7 +80,7 @@ function active(items: InventoryItem[], category: string): InventoryItem[] {
 }
 
 function emptyDoctrine(): SizingDoctrine {
-  return { lessons: [], prefs: {} };
+  return { charter: "", lessons: [], prefs: {} };
 }
 
 function asPrefs(raw: unknown): SizingPrefs {
@@ -113,6 +126,7 @@ export function loadSizingDoctrine(): SizingDoctrine {
   if (typeof window === "undefined") return emptyDoctrine();
   try {
     const parsed = JSON.parse(localStorage.getItem(KEY) || "null") as {
+      charter?: string;
       lessons?: SizingLesson[];
       prefs?: unknown;
     } | null;
@@ -120,7 +134,9 @@ export function loadSizingDoctrine(): SizingDoctrine {
     const lessons = Array.isArray(parsed.lessons)
       ? parsed.lessons.filter((row) => row?.id && row?.text).slice(0, 80)
       : [];
-    return { lessons, prefs: asPrefs(parsed.prefs) };
+    const charter =
+      typeof parsed.charter === "string" ? parsed.charter.trim().slice(0, 4000) : "";
+    return { charter, lessons, prefs: asPrefs(parsed.prefs) };
   } catch {
     return emptyDoctrine();
   }
@@ -128,6 +144,7 @@ export function loadSizingDoctrine(): SizingDoctrine {
 
 function saveDoctrine(doctrine: SizingDoctrine): SizingDoctrine {
   const next: SizingDoctrine = {
+    charter: (doctrine.charter || "").trim().slice(0, 4000),
     lessons: doctrine.lessons.slice(0, 80),
     prefs: asPrefs(doctrine.prefs),
   };
@@ -154,10 +171,11 @@ export function mergeSizingDoctrine(
   const lessons = [...byId.values()]
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
     .slice(0, 80);
+  const charter = (local.charter || "").trim() || (remote.charter || "").trim();
   const prefs = inventory.length
-    ? recompilePrefs(lessons, inventory)
+    ? prefsFromDoctrine({ charter, lessons, prefs: {} }, inventory)
     : mergePrefs(asPrefs(remote.prefs), asPrefs(local.prefs));
-  return { lessons, prefs };
+  return { charter, lessons, prefs };
 }
 
 /** Escribe doctrina en este equipo (tras merge o lección). */
@@ -369,31 +387,61 @@ function mergePrefs(base: SizingPrefs, patch: SizingPrefs): SizingPrefs {
   return { ...base, ...patch };
 }
 
+/** Preferencias que Sofía usa: primero las instrucciones fijas, luego las adicionales. */
+export function prefsFromDoctrine(
+  doctrine: SizingDoctrine,
+  inventory: InventoryItem[]
+): SizingPrefs {
+  const base = doctrine.charter?.trim()
+    ? parseSizingLesson(doctrine.charter, inventory).patch
+    : {};
+  return mergePrefs(base, recompilePrefs(doctrine.lessons, inventory));
+}
+
+/** Guarda las instrucciones fijas y rearma las preferencias. */
+export function saveSizingCharter(charter: string, inventory: InventoryItem[]): SizingDoctrine {
+  const current = loadSizingDoctrine();
+  const next: SizingDoctrine = {
+    ...current,
+    charter: charter.trim().slice(0, 4000),
+    prefs: {},
+  };
+  next.prefs = prefsFromDoctrine(next, inventory);
+  return saveDoctrine(next);
+}
+
 /** Guarda una lección y actualiza las preferencias que el pedido usará después. */
 export function addSizingLesson(text: string, inventory: InventoryItem[]): {
   doctrine: SizingDoctrine;
   heard: string[];
 } {
   const source = text.replace(/\s+/g, " ").trim();
-  const { heard, patch } = parseSizingLesson(source, inventory);
+  const { heard } = parseSizingLesson(source, inventory);
   const current = loadSizingDoctrine();
   const lesson: SizingLesson = {
     id: `lesson-${Date.now().toString(36)}`,
     text: source,
-    heard: heard.length ? heard : ["nota guardada"],
+    heard: heard.length ? heard : ["doctrina"],
     createdAt: new Date().toISOString(),
   };
-  const doctrine = saveDoctrine({
+  const next: SizingDoctrine = {
+    charter: current.charter,
     lessons: [lesson, ...current.lessons],
-    prefs: heard.length ? mergePrefs(current.prefs, patch) : current.prefs,
-  });
-  return { doctrine, heard };
+    prefs: {},
+  };
+  next.prefs = prefsFromDoctrine(next, inventory);
+  return { doctrine: saveDoctrine(next), heard };
 }
 
 export function removeSizingLesson(id: string, inventory: InventoryItem[] = []): SizingDoctrine {
   const current = loadSizingDoctrine();
-  const lessons = current.lessons.filter((row) => row.id !== id);
-  return saveDoctrine({ lessons, prefs: recompilePrefs(lessons, inventory) });
+  const next: SizingDoctrine = {
+    charter: current.charter,
+    lessons: current.lessons.filter((row) => row.id !== id),
+    prefs: {},
+  };
+  next.prefs = prefsFromDoctrine(next, inventory);
+  return saveDoctrine(next);
 }
 
 function recompilePrefs(lessons: SizingLesson[], inventory: InventoryItem[]): SizingPrefs {

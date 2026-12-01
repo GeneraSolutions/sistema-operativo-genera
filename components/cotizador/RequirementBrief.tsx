@@ -13,7 +13,10 @@ import {
   loadSizingDoctrine,
   mergeSizingDoctrine,
   persistSizingDoctrineCloud,
+  prefsFromDoctrine,
   removeSizingLesson,
+  saveSizingCharter,
+  SOFIA_CHARTER,
   writeSizingDoctrine,
   type SizingDoctrine,
 } from "@/lib/sizing-doctrine";
@@ -52,7 +55,13 @@ export function RequirementBrief({
   const [text, setText] = useState("");
   const [opinion, setOpinion] = useState("");
   const [lesson, setLesson] = useState("");
-  const [doctrine, setDoctrine] = useState<SizingDoctrine>({ lessons: [], prefs: {} });
+  const [charter, setCharter] = useState(SOFIA_CHARTER);
+  const [charterOk, setCharterOk] = useState("");
+  const [doctrine, setDoctrine] = useState<SizingDoctrine>({
+    charter: "",
+    lessons: [],
+    prefs: {},
+  });
   const [draft, setDraft] = useState<RequirementDraft | null>(null);
   const [applied, setApplied] = useState(false);
   const [miss, setMiss] = useState("");
@@ -66,7 +75,9 @@ export function RequirementBrief({
   onApplyRef.current = onApply;
 
   useEffect(() => {
-    setDoctrine(loadSizingDoctrine());
+    const localDoctrine = loadSizingDoctrine();
+    setDoctrine(localDoctrine);
+    setCharter(localDoctrine.charter.trim() || SOFIA_CHARTER);
     void fetch("/api/archivo", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -78,6 +89,7 @@ export function RequirementBrief({
         );
         writeSizingDoctrine(merged);
         setDoctrine(merged);
+        setCharter(merged.charter.trim() || SOFIA_CHARTER);
       })
       .catch(() => undefined);
     // inventory solo para recompilar prefs al bajar la nube
@@ -107,8 +119,8 @@ export function RequirementBrief({
       setApplied(true);
       setSeedNote(
         seed.source
-          ? `Tomado del ${seed.source}. Los equipos ya quedaron en Equipos e instalación con sus cantidades.`
-          : "Los equipos ya quedaron en Equipos e instalación con sus cantidades."
+          ? `La Ing. Sofía Vargas ya dimensionó desde el ${seed.source}. Los equipos quedaron en Equipos e instalación.`
+          : "La Ing. Sofía Vargas ya dejó los equipos en Equipos e instalación."
       );
     } else {
       setApplied(false);
@@ -124,7 +136,25 @@ export function RequirementBrief({
   }, [seed?.key, seed?.text, seed?.source, inventory, peakSunHours]);
 
   function prefs() {
-    return doctrine.prefs;
+    return prefsFromDoctrine(doctrine, inventory);
+  }
+
+  function saveCharter() {
+    const next = saveSizingCharter(charter.trim() || SOFIA_CHARTER, inventory);
+    setDoctrine(next);
+    setCharter(next.charter.trim() || SOFIA_CHARTER);
+    setCharterOk("Sofía ya usa estas instrucciones fijas.");
+    setTeachMiss("");
+    void persistSizingDoctrineCloud(next);
+    if (!text.trim()) return;
+    const sized = draftRequirement(text, inventory, peakSunHours, opinion, next.prefs);
+    setDraft(sized);
+    if (sized.ok) {
+      onApply(sized);
+      setApplied(true);
+    } else {
+      setApplied(false);
+    }
   }
 
   function dictate(target: "pedido" | "opinion" | "lesson") {
@@ -217,14 +247,14 @@ export function RequirementBrief({
     const source = lesson.trim();
     if (!source) return;
     const result = addSizingLesson(source, inventory);
-    if (!result.heard.length || (result.heard.length === 1 && result.heard[0] === "nota guardada")) {
-      setTeachMiss(
-        "Guardé la nota. Para que cambie el armado, diga panel, marca de inversor, híbrido, batería, estructura, cableado, protección DC/AC, cobertura %, noche % o paneles de más."
+    if (!result.heard.length || (result.heard.length === 1 && result.heard[0] === "doctrina")) {
+      setTeachMiss("");
+      setTeachOk(
+        "Quedó como doctrina. Sofía la tiene en cuenta. Para que cambie cantidades, nombre panel, inversor, híbrido, batería, cobertura %, noche % o paneles de más."
       );
-      setTeachOk("");
     } else {
       setTeachMiss("");
-      setTeachOk(`Quedó enseñado: ${result.heard.join("; ")}.`);
+      setTeachOk(`Doctrina aplicada: ${result.heard.join("; ")}.`);
     }
     setDoctrine(result.doctrine);
     void persistSizingDoctrineCloud(result.doctrine);
@@ -305,9 +335,8 @@ export function RequirementBrief({
       {open ? (
         <div className="os-brief-body">
           <p className="os-brief-lead">
-            Escriba los kWh del mes, o súbalos desde el recibo de energía. El sistema dimensiona
-            paneles, inversor, batería y el resto desde el inventario. Usted revisa y deja la
-            cotización cuando esté de acuerdo.
+            La Ing. Sofía Vargas dimensiona de una vez con el recibo de energía o con este pedido,
+            el inventario y su doctrina. Usted revisa y deja la cotización cuando esté de acuerdo.
           </p>
           {seedNote ? <p className="os-brief-ok">{seedNote}</p> : null}
           <textarea
@@ -331,7 +360,7 @@ export function RequirementBrief({
               {hearing === "pedido" ? "Escuchando…" : "Decirlo"}
             </button>
             <button type="button" className="os-btn os-btn-ghost" onClick={review} disabled={!text.trim()}>
-              Dimensionar con el inventario
+              Sofía, dimensiona ahora
             </button>
           </div>
           {draft ? (
@@ -490,7 +519,7 @@ export function RequirementBrief({
           >
             <span className="os-brief-teach-label">
               <BookOpen size={15} />
-              Cómo debe armar
+              Instrucciones de Sofía
             </span>
             <span className="os-brief-sign" aria-hidden>
               {teachOpen ? "−" : "+"}
@@ -499,9 +528,25 @@ export function RequirementBrief({
           {teachOpen ? (
             <div className="os-brief-teach">
               <p className="os-brief-lead">
-                Si el dictamen no quedó bien, enséñele a Genera Solutions SAS cómo dimensionar.
-                La lección queda para los siguientes pedidos.
+                Estas son las instrucciones fijas. Sofía dimensiona con ellas cada recibo y cada
+                pedido. Lo que agregue abajo también queda como doctrina.
               </p>
+              <textarea
+                className="os-brief-input"
+                rows={8}
+                value={charter}
+                onChange={(event) => {
+                  setCharter(event.target.value);
+                  setCharterOk("");
+                }}
+              />
+              <div className="os-brief-actions">
+                <button type="button" className="os-btn os-btn-primary" onClick={saveCharter}>
+                  Guardar instrucciones fijas
+                </button>
+              </div>
+              {charterOk ? <p className="os-brief-ok">{charterOk}</p> : null}
+              <p className="os-brief-lead">Instrucción adicional. También es doctrina.</p>
               {doctrineLines.length ? (
                 <ul className="os-brief-doctrine">
                   {doctrineLines.map((line) => (
@@ -510,8 +555,9 @@ export function RequirementBrief({
                 </ul>
               ) : (
                 <p className="os-brief-teach-empty">
-                  Aún no hay doctrina. Ejemplos: «Usa paneles Jinko 550 W», «Inversor Deye siempre
-                  híbrido», «Cobertura al 110%», «Noche al 40%», «Sin batería».
+                  Todavía no hay una instrucción adicional. Las fijas de arriba ya mandan.
+                  Ejemplos: «Usa paneles Jinko 550 W», «Inversor Deye siempre híbrido», «Cobertura
+                  al 110%», «Noche al 40%», «Sin batería».
                 </p>
               )}
               <textarea
@@ -540,7 +586,7 @@ export function RequirementBrief({
                   onClick={teach}
                   disabled={!lesson.trim()}
                 >
-                  Guardar lección
+                  Guardar como doctrina
                 </button>
               </div>
               {teachOk ? <p className="os-brief-ok">{teachOk}</p> : null}
