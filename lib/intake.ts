@@ -4,8 +4,11 @@
  * visita preliminar que se completa en la visita técnica.
  */
 import {
+  cityFromEnergyBill,
+  consumptionForQuote,
   emptyEnergyBill,
   suggestedKwpFromBill,
+  tariffForQuote,
   type EnergyBill,
 } from "@/lib/energy-bill";
 import type { CommercialLead } from "@/lib/pipeline";
@@ -112,6 +115,8 @@ export interface Intake {
   status: IntakeStatus;
   leadId: string;
   visitId: string;
+  /** Lectura de la foto del recibo. Las fotos siguen en `photos`. */
+  receipt?: EnergyBill;
 }
 
 /** Versión liviana (sin fotos) para listados. */
@@ -387,29 +392,92 @@ export function intakeSummaryLines(i: Pick<Intake, "answers" | "photos" | "mode"
   return L;
 }
 
-/** Pasa las respuestas a una visita preliminar (se completa en campo). */
-export function intakeToVisit(intake: Intake): SiteVisit {
-  const a = intake.answers;
-  const base = emptySiteVisit();
-  const kwh = positive(a.kwhMonth) ?? 0;
-  const bill = positive(a.billCOP) ?? 0;
-  const bills = intake.photos.filter((p) => p.kind === "factura");
-  const fieldPhotos = intake.photos.filter((p) => p.kind !== "factura");
+/** Completa lo que el cliente dejó vacío con lo leído en el recibo.
+ *  Si el recibo trae kWh, la cotización usa ese número. */
+export function applyReceiptToAnswers(
+  answers: IntakeAnswers,
+  receipt: EnergyBill | null | undefined,
+  service?: "monofasico" | "bifasico" | "trifasico" | null
+): { answers: IntakeAnswers; note: string } {
+  if (!receipt) return { answers, note: "" };
+  const next = { ...answers };
+  const kwh = consumptionForQuote(receipt);
+  const typed = positive(answers.kwhMonth);
+  let note = "";
+  if (kwh > 0) {
+    if (typed && Math.abs(typed - kwh) > Math.max(5, typed * 0.08)) {
+      note = `El cliente escribió ${typed} kWh; el recibo indica ${kwh} kWh. Se cotiza con el recibo.`;
+    }
+    next.kwhMonth = kwh;
+  }
+  if (!positive(next.billCOP) && receipt.totalCOP > 0) next.billCOP = receipt.totalCOP;
+  if (!next.utility.trim() && receipt.utility) next.utility = receipt.utility;
+  if (!next.stratum.trim() && receipt.stratum) next.stratum = receipt.stratum;
+  if (!next.address.trim() && receipt.address) next.address = receipt.address;
+  if (!next.city.trim()) {
+    const city = cityFromEnergyBill(receipt);
+    if (city) next.city = city;
+  }
+  if (next.service === "nose" && service) next.service = service;
+  if (note) next.notes = [answers.notes, note].filter(Boolean).join("\n");
+  return { answers: next, note };
+}
 
-  const energyBill: EnergyBill = {
+/** Arma el recibo de la visita: la lectura manda; si no hubo, quedan los datos escritos. */
+export function energyBillFromIntake(intake: Pick<Intake, "answers" | "photos" | "receipt">): EnergyBill {
+  const a = intake.answers;
+  const bills = intake.photos.filter((p) => p.kind === "factura");
+  const photos = bills.map((p) => ({ id: p.id, dataUrl: p.dataUrl, fileName: p.name }));
+  const typedKwh = positive(a.kwhMonth) ?? 0;
+  const typedCop = positive(a.billCOP) ?? 0;
+  const read = intake.receipt;
+  const fromRead = read ? consumptionForQuote(read) : 0;
+  if (read && (fromRead > 0 || read.totalCOP > 0 || read.utility || read.address)) {
+    const tariff = tariffForQuote(read);
+    return {
+      ...emptyEnergyBill(),
+      ...read,
+      photos,
+      utility: read.utility || a.utility,
+      stratum: read.stratum || a.stratum,
+      address: read.address || [a.address, a.city].filter(Boolean).join(", "),
+      consumptionKWh: read.consumptionKWh || typedKwh,
+      average6MonthsKWh: read.average6MonthsKWh || read.consumptionKWh || typedKwh,
+      totalCOP: read.totalCOP || Math.round(typedCop),
+      effectiveTariffCOPPerKWh:
+        tariff || (typedKwh > 0 && typedCop > 0 ? Math.round(typedCop / typedKwh) : 0),
+      extras: [
+        "Leído de la foto del recibo que envió el cliente.",
+        read.extras,
+      ]
+        .filter(Boolean)
+        .join(" "),
+      analyzedAt: read.analyzedAt || new Date().toISOString(),
+    };
+  }
+  return {
     ...emptyEnergyBill(),
     utility: a.utility,
     stratum: a.stratum,
     address: [a.address, a.city].filter(Boolean).join(", "),
-    consumptionKWh: kwh,
-    average6MonthsKWh: kwh,
-    totalCOP: Math.round(bill),
-    effectiveTariffCOPPerKWh: kwh > 0 && bill > 0 ? Math.round(bill / kwh) : 0,
-    photos: bills.map((p) => ({ id: p.id, dataUrl: p.dataUrl, fileName: p.name })),
-    extras:
-      "Datos aportados por el cliente en el formulario (no leídos del recibo). La tarifa es el valor de la factura dividido entre los kWh, así que incluye impuestos y alumbrado.",
+    consumptionKWh: typedKwh,
+    average6MonthsKWh: typedKwh,
+    totalCOP: Math.round(typedCop),
+    effectiveTariffCOPPerKWh: typedKwh > 0 && typedCop > 0 ? Math.round(typedCop / typedKwh) : 0,
+    photos,
+    extras: photos.length
+      ? "El recibo quedó adjunto, pero no se pudo leer. Los números son los que escribió el cliente. La tarifa, si se calculó, incluye impuestos y alumbrado."
+      : "Datos escritos por el cliente. La tarifa, si se calculó, incluye impuestos y alumbrado.",
     analyzedAt: new Date().toISOString(),
   };
+}
+
+/** Pasa las respuestas a una visita preliminar (se completa en campo). */
+export function intakeToVisit(intake: Intake): SiteVisit {
+  const a = intake.answers;
+  const base = emptySiteVisit();
+  const fieldPhotos = intake.photos.filter((p) => p.kind !== "factura");
+  const energyBill = energyBillFromIntake(intake);
 
   const toConfirm = intakeToConfirm(a, intake.photos);
   const lines = intakeSummaryLines(intake);

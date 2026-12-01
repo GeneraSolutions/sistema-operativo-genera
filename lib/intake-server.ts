@@ -19,6 +19,7 @@ import {
   SHADE_LABELS,
   TIMING_LABELS,
   MAX_INTAKE_PHOTOS,
+  applyReceiptToAnswers,
   emptyIntakeAnswers,
   intakeBlockers,
   intakeToLead,
@@ -32,6 +33,8 @@ import {
   type IntakeStatus,
   type IntakeSummary,
 } from "@/lib/intake";
+import { readEnergyBillFromPhotos } from "@/lib/read-energy-bill";
+import type { EnergyBill } from "@/lib/energy-bill";
 import type { SavedVisit } from "@/lib/saved-visits";
 
 const LINKS_KEY = "genera:intake-links";
@@ -239,6 +242,29 @@ export async function saveIntake(input: {
   if (errors.length) return { ok: false, errors };
 
   const now = new Date().toISOString();
+  const bills = input.photos.filter((p) => p.kind === "factura");
+  let receipt: EnergyBill | undefined;
+  let answers = input.answers;
+  if (bills.length) {
+    try {
+      const read = await readEnergyBillFromPhotos(
+        bills.map((p) => ({ id: p.id, dataUrl: p.dataUrl, fileName: p.name }))
+      );
+      const useful =
+        !read.offline &&
+        (read.bill.consumptionKWh > 0 ||
+          read.bill.average6MonthsKWh > 0 ||
+          read.bill.totalCOP > 0 ||
+          Boolean(read.bill.utility || read.bill.address));
+      if (useful) {
+        const applied = applyReceiptToAnswers(input.answers, read.bill, read.service);
+        answers = applied.answers;
+        receipt = { ...read.bill, photos: [], pdfText: (read.bill.pdfText || "").slice(0, 2000) };
+      }
+    } catch {
+      /* La solicitud se guarda igual. El recibo queda como foto. */
+    }
+  }
   const intake: Intake = {
     id: randomBytes(9).toString("base64url"),
     createdAt: now,
@@ -246,11 +272,12 @@ export async function saveIntake(input: {
     linkId: input.link.id,
     linkLabel: input.link.label,
     mode: input.link.mode,
-    answers: input.answers,
+    answers,
     photos: input.photos,
     status: "nuevo",
     leadId: randomUUID(),
     visitId: randomUUID(),
+    receipt,
   };
 
   const visit = intakeToVisit(intake);

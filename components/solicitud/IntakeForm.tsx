@@ -590,7 +590,7 @@ export function IntakeForm({ token, mode, prefillName }: Props) {
               <PhotoSlot
                 kind="factura"
                 label="Foto o PDF de tu recibo de luz (lo más fácil)"
-                hint="Con el recibo nosotros leemos consumo, tarifa y tipo de servicio. Si lo subes, puedes saltarte los datos de abajo."
+                hint="Al enviar, leemos esta foto y pasamos consumo, tarifa y empresa a la cotización. Si la subes, puedes saltarte los datos de abajo."
                 photos={photos}
                 setPhotos={setPhotos}
                 allowPdf
@@ -797,7 +797,11 @@ export function IntakeForm({ token, mode, prefillName }: Props) {
             className="inline-flex items-center gap-2 rounded-xl bg-[#2d6a4f] px-5 py-3 text-sm font-semibold text-white disabled:opacity-60"
           >
             {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            {sending ? "Enviando…" : "Enviar mi información"}
+            {sending
+              ? photos.some((p) => p.kind === "factura")
+                ? "Leyendo el recibo…"
+                : "Enviando…"
+              : "Enviar mi información"}
           </button>
         )}
       </div>
