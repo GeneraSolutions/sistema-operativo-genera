@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { KitVoiceOrder } from "@/components/cotizador/KitVoiceOrder";
 import { EpcProposalView } from "@/components/proposal/EpcProposalView";
 import { isAliadoRole } from "@/lib/auth/roles";
 import {
@@ -42,6 +43,7 @@ import {
   type SolarKit,
   type SolarKitLine,
 } from "@/lib/solar-kits";
+import type { KitVoiceResult } from "@/lib/kit-voice";
 import { cloneWarranties, type SystemWarranties } from "@/lib/warranties";
 import type { CustomCategory, InventoryItem } from "@/types/inventory";
 import type { ProposalToggles } from "@/types/proposal";
@@ -261,6 +263,64 @@ function KitsInner() {
     setAddQty(1);
   }
 
+  function applyVoice(result: KitVoiceResult) {
+    setDraft((current) => {
+      if (!current) return current;
+      let lines = current.lines.map((line) => ({ ...line }));
+      for (const hit of result.hits) {
+        const index = lines.findIndex((line) => line.itemId && line.itemId === hit.itemId);
+        if (index >= 0) {
+          lines[index] = {
+            ...lines[index],
+            qty: hit.add ? lines[index].qty + hit.qty : hit.qty,
+            label: hit.label || lines[index].label,
+            missing: false,
+            clientTotalCOP: undefined,
+          };
+        } else {
+          const item = inventory.find((row) => row.id === hit.itemId);
+          if (!item) continue;
+          const line = lineFromInventory(item, hit.qty);
+          line.marginPercent = gain;
+          line.label = hit.label;
+          lines = insertBeforeCommercial(lines, line);
+        }
+      }
+      for (const extra of result.commercial) {
+        const exists = lines.some(
+          (line) => !line.itemId && plain(line.label) === plain(extra.label)
+        );
+        if (exists) continue;
+        lines.push({
+          key: `extra-${crypto.randomUUID().slice(0, 8)}`,
+          itemId: "",
+          qty: 1,
+          label: extra.label,
+          marginPercent: extra.label === "Viáticos" ? 0 : gain,
+          costUnitCOP: 0,
+          applyIva: extra.applyIva,
+        });
+      }
+      const sizeLabel = result.setSize && result.sizeLabel ? result.sizeLabel : current.sizeLabel;
+      const nextKwp = result.setSize && result.kwp > 0 ? result.kwp : current.kwp;
+      const previousDefault = kitInvestmentText(current.sizeLabel || "").trim();
+      const investment = current.investmentText?.trim() || "";
+      const investmentText =
+        result.setSize && (!investment || investment === previousDefault)
+          ? kitInvestmentText(sizeLabel || "")
+          : current.investmentText;
+      return {
+        ...current,
+        lines,
+        sizeLabel,
+        kwp: nextKwp,
+        investmentText,
+        name: current.name === "Kit nuevo" && sizeLabel ? `Kit ${sizeLabel}` : current.name,
+      };
+    });
+    setShowDoc(false);
+  }
+
   function addCommercial(label: string, applyIva: boolean) {
     if (!draft) return;
     setDraft({
@@ -402,7 +462,7 @@ function KitsInner() {
   return (
     <AppShell
       title="Kits solares"
-      subtitle="Elija un kit, ajuste equipos y sume mano de obra, logística, viáticos y ganancia."
+      subtitle="Elija un kit, pídalo por voz o sume equipos, mano de obra, logística, viáticos y ganancia."
     >
       {!ready ? <p className="text-sm text-[#4d5c55]">Cargando kits…</p> : null}
       <div className="grid gap-3 md:grid-cols-2">
@@ -512,6 +572,12 @@ function KitsInner() {
               El costo, la ganancia y el aporte de cada ítem se quedan aquí. En la
               cotización solo se ve el nombre del equipo y, al final, el total del proyecto.
             </p>
+            <KitVoiceOrder
+              inventory={inventory}
+              kwp={draft.kwp}
+              sizeLabel={draft.sizeLabel || ""}
+              onApply={applyVoice}
+            />
             <div className="mt-3 flex flex-wrap items-end gap-2">
               <label className="min-w-[140px] flex-1 text-sm">
                 Buscar
@@ -875,6 +941,14 @@ function withoutProjectIva(totals: ServiceQuoteTotals): ServiceQuoteTotals {
       applyIva: false,
     })),
   };
+}
+
+function plain(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
 }
 
 function insertBeforeCommercial(lines: SolarKitLine[], line: SolarKitLine): SolarKitLine[] {
