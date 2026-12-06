@@ -117,7 +117,7 @@ export interface ContentIdea {
 
 /** Doctrina corta si no hay manual pegado en Inteligencia. */
 export const CONTENT_PLAYBOOK = `Genera Solutions SAS. Filman ustedes, bajo presupuesto, en visita u oficina (Carrera 79 # 7A-53, Bogotá).
-Nombre legal siempre completo. NIT 901718535-1. WhatsApp 317 455 3288, un CTA por semana.
+Nombre legal siempre completo. NIT 901718535-1. WhatsApp 317 455 3288 y 302 746 0232. Correo info@generasolutionsas.com. Web www.generasolutionsas.com. Un CTA por semana.
 Lo que sí funciona: recibo tapado, techo a las 10 a.m., visita con cinta, RETIE, Ley 1715 sin efectivo, “no te quitas la factura”, recorrido de planta entregada con permiso.
 No kWh ni payback inventados. No “te ahorras X %”. HSP de la ciudad, no un día de comercial. Off-grid es otro proyecto.
 Varía el banco; no repitas el mismo mito dos semanas seguidas.`;

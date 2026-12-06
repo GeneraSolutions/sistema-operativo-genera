@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { BrandLogo } from "@/components/BrandLogo";
+import { GENERA_LEGAL } from "@/lib/company-legal";
 import { loadObras, obraLabel } from "@/lib/obra";
 import {
   BIZAGI_UPME_URL,
@@ -315,9 +316,9 @@ function UpmeInner() {
           </section>
         </div>
         <footer className="mt-8 pb-8 text-center text-xs leading-5 text-[#6d7c74] print:mt-6">
-          Genera Solutions SAS · 317 455 3288
+          {GENERA_LEGAL.name} · {GENERA_LEGAL.phone}
           <br />
-          www.generasolutions.com.co
+          {GENERA_LEGAL.web}
         </footer>
       </article>
       <style>{`

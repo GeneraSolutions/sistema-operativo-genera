@@ -162,7 +162,7 @@ async function fetchText(url: string): Promise<string> {
       redirect: "follow",
       headers: {
         "User-Agent":
-          "Mozilla/5.0 (compatible; GeneraSolutionsBot/1.0; +https://www.generasolutions.com.co)",
+          "Mozilla/5.0 (compatible; GeneraSolutionsBot/1.0; +https://www.generasolutionsas.com)",
         Accept: "application/json, text/html;q=0.9",
       },
     });

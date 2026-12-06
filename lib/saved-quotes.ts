@@ -27,6 +27,8 @@ export interface SavedQuote {
   kind?: ProposalKind;
   /** Texto libre del alcance (servicios / instalación / otros). */
   serviceDescription?: string;
+  /** Tamaño escrito del kit, por ejemplo «2,5 kW» o «8 kW». */
+  kitSizeLabel?: string;
   clientName: string;
   clientCity: string;
   clientEmail?: string;

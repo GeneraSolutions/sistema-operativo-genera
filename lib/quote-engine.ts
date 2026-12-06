@@ -39,6 +39,8 @@ export interface QuoteLineInput {
   applyIva: boolean;
   costUnitCOP: number;
   label?: string;
+  /** Precio total de la línea en la cotización, antes de IVA. Si viene, manda sobre costo y ganancia. */
+  clientTotalCOP?: number;
 }
 
 export interface QuoteQuantities {

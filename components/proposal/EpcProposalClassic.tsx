@@ -3,6 +3,7 @@
 import { BrandLogo } from "@/components/BrandLogo";
 import { MonthlyEnergyChart } from "@/components/proposal/MonthlyEnergyChart";
 import { formatClientDocument } from "@/lib/client-party";
+import { GENERA_LEGAL } from "@/lib/company-legal";
 import { resolveClientDeliverables } from "@/lib/proposal-bonuses";
 import {
   cloneWarranties,
@@ -326,19 +327,17 @@ export function EpcProposalClassic({
         <section className="mt-12">
           <SectionHead
             n={isSimpleOffer ? 1 : 2}
-            title={
-              isServicios
-                ? "Ítems cotizados"
-                : isSimpleOffer
-                  ? "Equipos cotizados"
-                  : "Equipos y servicios"
-            }
+            title={isKits ? "La inversión" : isServicios ? "Ítems cotizados" : isSimpleOffer ? "Equipos cotizados" : "Equipos y servicios"}
             subtitle={
-              isServicios
-                ? "Servicios e ítems · alcance según descripción"
-                : isEquipos
-                  ? "Suministro de equipos · sin instalación"
-                  : "Technical Bundling · 8 categorías comerciales"
+              isKits
+                ? p.mountLabel && p.mountLabel !== "—"
+                  ? p.mountLabel
+                  : "Total del kit"
+                : isServicios
+                  ? "Servicios e ítems · alcance según descripción"
+                  : isEquipos
+                    ? "Suministro de equipos · sin instalación"
+                    : "Technical Bundling · 8 categorías comerciales"
             }
           />
           {isServicios && (p.serviceDescription || p.roofType) ? (
@@ -358,7 +357,7 @@ export function EpcProposalClassic({
                   <th className="px-4 py-2 font-medium">#</th>
                   <th className="px-4 py-2 font-medium">Descripción</th>
                   <th className="px-4 py-2 text-right font-medium">Cant.</th>
-                  {showLinePrices ? (
+                  {showLinePrices && !isKits ? (
                     <>
                       <th className="px-4 py-2 text-right font-medium">Precio</th>
                       <th className="px-4 py-2 text-right font-medium">Total</th>
@@ -375,7 +374,7 @@ export function EpcProposalClassic({
                       <p className="text-xs leading-5 text-[#8aa0c2]">{line.description}</p>
                     </td>
                     <td className="px-4 py-3 text-right text-white">{line.qty}</td>
-                    {showLinePrices ? (
+                    {showLinePrices && !isKits ? (
                       <>
                         <td className="px-4 py-3 text-right text-white">
                           {cop.format(line.saleUnitCOP ?? 0)}
@@ -397,11 +396,13 @@ export function EpcProposalClassic({
               />
               <Row k="Valor total" v={cop.format(p.totalCOP)} strong />
               <p className="pt-1 text-xs text-[#6b7c99]">
-                {isServicios
-                  ? "Cotización de servicios Genera Solutions SAS."
-                  : isEquipos
-                    ? "Suministro de equipos. No incluye instalación, ingeniería, visita técnica ni obra civil."
-                    : "Inversión llave en mano. El desglose de costos unitarios es interno de Genera Solutions SAS."}
+                {isKits
+                  ? "El valor total es el del kit completo. Los ítems no tienen precio por separado."
+                  : isServicios
+                    ? "Cotización de servicios Genera Solutions SAS."
+                    : isEquipos
+                      ? "Suministro de equipos. No incluye instalación, ingeniería, visita técnica ni obra civil."
+                      : "Inversión llave en mano. El desglose de costos unitarios es interno de Genera Solutions SAS."}
               </p>
               {p.withholdingsNote ? (
                 <p className="pt-1 text-xs text-[#5eead4]">{p.withholdingsNote}</p>
@@ -730,15 +731,15 @@ export function EpcProposalClassic({
           <div className="mt-6 grid gap-3 text-sm sm:grid-cols-3">
             <p>
               <span className="block text-xs text-[#6b7c99]">Correo</span>
-              info@generasolutions.co
+              {GENERA_LEGAL.email}
             </p>
             <p>
               <span className="block text-xs text-[#6b7c99]">Página web</span>
-              www.generasolutions.com.co
+              {GENERA_LEGAL.web}
             </p>
             <p>
               <span className="block text-xs text-[#6b7c99]">Contacto</span>
-              317 455 3288
+              {GENERA_LEGAL.phone}
             </p>
           </div>
           <p className="mt-6 text-xs text-[#6b7c99]">

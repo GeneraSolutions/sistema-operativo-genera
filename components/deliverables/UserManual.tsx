@@ -1,6 +1,7 @@
 "use client";
 
 import { Callout, DeliverableShell, DocH2 } from "@/components/deliverables/DeliverableShell";
+import { GENERA_LEGAL } from "@/lib/company-legal";
 import {
   cloneWarranties,
   visibleWarrantyItems,
@@ -47,9 +48,11 @@ export function UserManual({ proposal: p }: { proposal: EpcProposal }) {
               Contactos Genera Solutions SAS
             </p>
             <p className="mt-3 text-sm leading-6 text-[#c9d7cf]">
-              Soporte: 317 455 3288
+              Soporte: {GENERA_LEGAL.phone}
               <br />
-              Correo: info@generasolutions.co
+              Correo: {GENERA_LEGAL.email}
+              <br />
+              {GENERA_LEGAL.web}
               <br />
               Emergencia eléctrica del predio: corte el breaker de la planta y
               llame. No abra el inversor.

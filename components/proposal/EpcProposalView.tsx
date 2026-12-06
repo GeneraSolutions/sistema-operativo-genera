@@ -6,6 +6,7 @@ import { formatDocDate } from "@/components/informes/DocSheet";
 import { EpcProposalClassic } from "@/components/proposal/EpcProposalClassic";
 import { MonthlyEnergyChart } from "@/components/proposal/MonthlyEnergyChart";
 import { formatClientDocument } from "@/lib/client-party";
+import { GENERA_LEGAL } from "@/lib/company-legal";
 import { resolveClientDeliverables } from "@/lib/proposal-bonuses";
 import {
   cloneWarranties,
@@ -253,19 +254,23 @@ export function EpcProposalView({
               </div>
             </div>
 
-            {isSimpleOffer ? (
+            {isKits ? (
               <div className="gq-stack">
-                <p>{isKits ? "Kit solar" : isServicios ? "Servicios" : "Suministro"}</p>
+                <p>Kit solar</p>
+                <strong>{p.mountLabel && p.mountLabel !== "—" ? p.mountLabel : `${num.format(p.systemKwp)} kW`}</strong>
+                <span>Tamaño del kit</span>
+              </div>
+            ) : isSimpleOffer ? (
+              <div className="gq-stack">
+                <p>{isServicios ? "Servicios" : "Suministro"}</p>
                 <strong>
                   {p.commercialLines.length}
                   <small>{p.commercialLines.length === 1 ? " ítem" : " ítems"}</small>
                 </strong>
                 <span>
-                  {isKits
-                    ? "Equipos, mano de obra, logística y viáticos"
-                    : isServicios
-                      ? "Instalación u otros · con o sin equipos"
-                      : "Sin instalación · sin obra"}
+                  {isServicios
+                    ? "Instalación u otros · con o sin equipos"
+                    : "Sin instalación · sin obra"}
                 </span>
               </div>
             ) : (
@@ -341,11 +346,15 @@ export function EpcProposalView({
           n={index("gq-inversion")}
           title="La inversión"
           hint={
-            isServicios
-              ? "Servicios e ítems · alcance según descripción"
-              : isEquipos
-                ? "Suministro de equipos · sin instalación"
-                : "Suministros y servicios integrales · 8 categorías"
+            isKits
+              ? p.mountLabel && p.mountLabel !== "—"
+                ? p.mountLabel
+                : "Total del kit"
+              : isServicios
+                ? "Servicios e ítems · alcance según descripción"
+                : isEquipos
+                  ? "Suministro de equipos · sin instalación"
+                  : "Suministros y servicios integrales · 8 categorías"
           }
         >
           {isServicios && (p.serviceDescription || p.roofType) ? (
@@ -361,13 +370,16 @@ export function EpcProposalView({
                   <strong>{line.title}</strong>
                   <p>{line.description}</p>
                 </div>
-                <b>
-                  {showLinePrices ? cop.format(line.saleTotalCOP ?? 0) : line.qty}
-                  {showLinePrices ? <em>× {line.qty}</em> : null}
-                </b>
+                {isKits ? null : (
+                  <b>
+                    {showLinePrices ? cop.format(line.saleTotalCOP ?? 0) : line.qty}
+                    {showLinePrices ? <em>× {line.qty}</em> : null}
+                  </b>
+                )}
               </article>
             ))}
           </div>
+          {isKits ? null : (
           <p className="gq-hint">
             {isServicios
               ? "Cotización de servicios Genera Solutions SAS. Los equipos del inventario, si aparecen, se facturan junto con el alcance descrito."
@@ -375,6 +387,7 @@ export function EpcProposalView({
                 ? "Suministro de equipos. No incluye instalación, ingeniería, visita técnica ni obra civil."
                 : "Inversión llave en mano. El desglose de costos unitarios es interno de Genera Solutions SAS."}
           </p>
+          )}
           {p.withholdingsNote ? <p className="gq-note">{p.withholdingsNote}</p> : null}
           <div className="gq-settle">
           <div className="gq-math">
@@ -589,9 +602,9 @@ export function EpcProposalView({
             respaldo absoluto durante toda la vida útil de su planta.
           </p>
           <div>
-            <span>info@generasolutions.co</span>
-            <span>www.generasolutions.com.co</span>
-            <span>317 455 3288</span>
+            <span>{GENERA_LEGAL.email}</span>
+            <span>{GENERA_LEGAL.web}</span>
+            <span>{GENERA_LEGAL.phone}</span>
           </div>
           <small>{p.companyName} · Energía limpia · Futuro brillante</small>
         </footer>

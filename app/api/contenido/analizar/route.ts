@@ -29,7 +29,7 @@ async function transcribeMedia(client: OpenAI, mediaUrl: string): Promise<string
       redirect: "follow",
       headers: {
         "User-Agent":
-          "Mozilla/5.0 (compatible; GeneraSolutionsBot/1.0; +https://www.generasolutions.com.co)",
+          "Mozilla/5.0 (compatible; GeneraSolutionsBot/1.0; +https://www.generasolutionsas.com)",
       },
     });
     clearTimeout(timer);

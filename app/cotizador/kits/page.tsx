@@ -11,6 +11,7 @@ import {
   loadCustomCategories,
   loadInventory,
 } from "@/lib/inventory";
+import { IVA_RATE } from "@/lib/pricing";
 import { saveProposal } from "@/lib/proposal-store";
 import {
   ACTIVE_QUOTE_KEY,
@@ -24,16 +25,24 @@ import {
   type SavedQuote,
 } from "@/lib/saved-quotes";
 import { OPEN_QUOTE_KEY } from "@/lib/saved-visits";
-import { buildServiceProposal, serviceQuoteTotals } from "@/lib/service-quote";
+import {
+  buildServiceProposal,
+  serviceQuoteTotals,
+  type ServiceQuoteTotals,
+} from "@/lib/service-quote";
 import {
   emptySolarKit,
+  KIT_SIZES,
+  kitInvestmentText,
   kitToQuoteLines,
   lineFromInventory,
   loadSolarKits,
+  parseKitSize,
   saveSolarKits,
   type SolarKit,
   type SolarKitLine,
 } from "@/lib/solar-kits";
+import { cloneWarranties, type SystemWarranties } from "@/lib/warranties";
 import type { CustomCategory, InventoryItem } from "@/types/inventory";
 import type { ProposalToggles } from "@/types/proposal";
 
@@ -89,6 +98,7 @@ function KitsInner() {
   const [flash, setFlash] = useState("");
   const [showDoc, setShowDoc] = useState(false);
   const [ready, setReady] = useState(false);
+  const [warranties, setWarranties] = useState<SystemWarranties>(() => kitWarrantyDefaults());
   const [aliado, setAliado] = useState(false);
   const [sessionUser, setSessionUser] = useState<{ username: string; name: string } | null>(null);
 
@@ -120,6 +130,7 @@ function KitsInner() {
         setClientName(quote.clientName || "");
         setClientCity(quote.clientCity || "");
         setChargeIva(quote.chargeIva);
+        if (quote.warranties) setWarranties(cloneWarranties(quote.warranties));
         setReady(true);
         return;
       }
@@ -146,15 +157,30 @@ function KitsInner() {
   );
 
   const quoteLines = useMemo(() => (draft ? kitToQuoteLines(draft) : []), [draft]);
-  const totals = useMemo(
-    () =>
-      serviceQuoteTotals(quoteLines, inventory, {
-        chargeIva,
-        clientWithholds: false,
-        clientGranContribuyente: false,
-      }),
-    [quoteLines, inventory, chargeIva]
+  const priced = useMemo(() => {
+    const base = serviceQuoteTotals(quoteLines, inventory, {
+      chargeIva: true,
+      clientWithholds: false,
+      clientGranContribuyente: false,
+    });
+    return applyClientTotals(base, draft?.lines ?? []);
+  }, [quoteLines, inventory, draft?.lines]);
+  const totals = useMemo(() => (chargeIva ? priced : withoutProjectIva(priced)), [priced, chargeIva]);
+  const equipmentKeys = useMemo(
+    () => new Set((draft?.lines ?? []).filter((line) => line.itemId).map((line) => line.key)),
+    [draft?.lines]
   );
+  const equipmentCostCOP = useMemo(
+    () =>
+      priced.lines.reduce(
+        (sum, line) =>
+          equipmentKeys.has(line.key) ? sum + Math.round(line.costUnitCOP * line.qty) : sum,
+        0
+      ),
+    [priced.lines, equipmentKeys]
+  );
+  const gananciaCOP = priced.subtotalCOP - priced.costCOP;
+  const gananciaPercent = priced.costCOP > 0 ? (gananciaCOP / priced.costCOP) * 100 : 0;
 
   const proposal = useMemo(() => {
     if (!draft || !quoteLines.length) return null;
@@ -166,15 +192,24 @@ function KitsInner() {
       clientCity: clientCity || "Colombia",
       advancePercent: 50,
       totals,
-      serviceDescription: [draft.name, draft.summary, ...draft.notes].filter(Boolean).join("\n"),
+      serviceDescription: draft.investmentText?.trim() || kitInvestmentText(draft.sizeLabel || ""),
+      warranties,
     });
     return {
       ...built,
       kind: "kits" as const,
       companyTag: "COTIZACIÓN DE KIT SOLAR · Genera Solutions SAS",
       systemKwp: draft.kwp,
+      mountLabel: draft.sizeLabel?.trim() || (draft.kwp ? `${draft.kwp} kW` : "Kit solar"),
+      commercialLines: totals.lines.map((line, index) => ({
+        index: index + 1,
+        title: line.label,
+        description: line.qty > 1 ? `${line.qty.toLocaleString("es-CO")} ${line.unit}` : "",
+        qty: line.qty,
+        unit: line.unit,
+      })),
     };
-  }, [draft, quoteLines.length, quoteId, clientName, clientCity, totals]);
+  }, [draft, quoteLines.length, quoteId, clientName, clientCity, totals, warranties]);
 
   function choose(kit: SolarKit) {
     setActiveId(kit.id);
@@ -209,7 +244,7 @@ function KitsInner() {
         ? {
             ...current,
             lines: current.lines.map((line) =>
-              line.itemId ? { ...line, marginPercent: next } : line
+              line.itemId ? { ...line, marginPercent: next, clientTotalCOP: undefined } : line
             ),
           }
         : current
@@ -274,6 +309,7 @@ function KitsInner() {
       name: `${draft.name} · ${clientName || "Cliente"}`,
       savedAt: new Date().toISOString(),
       serviceDescription: proposal.serviceDescription,
+      kitSizeLabel: draft.sizeLabel,
       clientName: clientName || "Cliente",
       clientCity: clientCity || "Colombia",
       systemKwp: draft.kwp,
@@ -303,6 +339,7 @@ function KitsInner() {
       },
       quoteLines,
       qtyLocked: true,
+      warranties: cloneWarranties(warranties),
       toggles,
       channel: aliado ? "aliado" : "genera",
       savedBy: sessionUser?.username,
@@ -381,7 +418,7 @@ function KitsInner() {
             }`}
           >
             <p className="text-xs font-semibold tracking-wide text-[#1f6b45]">
-              {kit.kwp ? `${kit.kwp.toLocaleString("es-CO")} kWp` : "A medida"}
+              {kit.sizeLabel?.trim() || (kit.kwp ? `${kit.kwp.toLocaleString("es-CO")} kW` : "A medida")}
             </p>
             <h2 className="mt-1 text-lg font-semibold">{kit.name}</h2>
             <p className="mt-1 text-sm text-[#4d5c55]">{kit.summary}</p>
@@ -409,19 +446,51 @@ function KitsInner() {
                 onChange={(event) => setDraft({ ...draft, name: event.target.value })}
               />
             </label>
+            <p className="mt-3 text-sm font-medium">Tamaño del kit</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {KIT_SIZES.map((size) => (
+                <button
+                  key={size.label}
+                  type="button"
+                  className={`rounded-xl border px-3 py-2 text-sm font-semibold ${
+                    draft.sizeLabel === size.label
+                      ? "border-[#1f6b45] bg-[#1f6b45] text-white"
+                      : "border-[#0f3d2e] text-[#0f3d2e]"
+                  }`}
+                  onClick={() => setDraft({ ...draft, sizeLabel: size.label, kwp: size.kwp })}
+                >
+                  {size.label}
+                </button>
+              ))}
+            </div>
             <label className="mt-3 block text-sm font-medium">
-              kWp
+              O escríbalo
               <input
-                type="number"
-                min={0}
-                step="0.05"
-                className={`${field} mt-1 max-w-[140px]`}
-                value={draft.kwp}
-                onChange={(event) =>
-                  setDraft({ ...draft, kwp: Math.max(0, Number(event.target.value) || 0) })
-                }
+                className={`${field} mt-1 max-w-[220px]`}
+                value={draft.sizeLabel ?? ""}
+                placeholder="2,5 kW"
+                onChange={(event) => {
+                  const sizeLabel = event.target.value;
+                  const parsed = parseKitSize(sizeLabel);
+                  setDraft({
+                    ...draft,
+                    sizeLabel,
+                    kwp: parsed > 0 ? parsed : draft.kwp,
+                  });
+                }}
               />
             </label>
+            <label className="mt-3 block text-sm font-medium">
+              Texto de Inversión
+              <textarea
+                className={`${field} mt-1 min-h-[96px]`}
+                value={draft.investmentText ?? ""}
+                onChange={(event) => setDraft({ ...draft, investmentText: event.target.value })}
+              />
+            </label>
+            <p className="mt-1 text-sm text-[#4d5c55]">
+              Este texto es el que sale en la sección Inversión de la cotización.
+            </p>
             {draft.notes.length ? (
               <ul className="mt-3 space-y-1 text-sm text-[#4d5c55]">
                 {draft.notes.map((note) => (
@@ -440,7 +509,8 @@ function KitsInner() {
           <section className="rounded-2xl border border-[#ddd6c8] bg-white p-5">
             <h2 className="font-semibold">Equipos del inventario</h2>
             <p className="mt-1 text-sm text-[#4d5c55]">
-              Sume uno por uno. La cantidad y la ganancia se editan en cada fila.
+              El costo, la ganancia y el aporte de cada ítem se quedan aquí. En la
+              cotización solo se ve el nombre del equipo y, al final, el total del proyecto.
             </p>
             <div className="mt-3 flex flex-wrap items-end gap-2">
               <label className="min-w-[140px] flex-1 text-sm">
@@ -546,6 +616,117 @@ function KitsInner() {
           </section>
 
           <section className="rounded-2xl border border-[#ddd6c8] bg-white p-5">
+            <h2 className="font-semibold">Garantías</h2>
+            <p className="mt-1 text-sm text-[#4d5c55]">
+              Lo que escriba aquí sale en la cotización. Quite el chulo si una garantía no aplica.
+            </p>
+            <div className="mt-3 space-y-3">
+              {warranties.items.map((item) => (
+                <div key={item.id} className="rounded-xl border border-[#eee8dc] p-3">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={item.enabled}
+                      onChange={(event) =>
+                        setWarranties((current) => ({
+                          ...current,
+                          items: current.items.map((row) =>
+                            row.id === item.id ? { ...row, enabled: event.target.checked } : row
+                          ),
+                        }))
+                      }
+                    />
+                    Incluir en la cotización
+                  </label>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-[1.4fr_0.5fr]">
+                    <label className="block text-sm">
+                      Equipo
+                      <input
+                        className={`${field} mt-1`}
+                        value={item.label}
+                        onChange={(event) =>
+                          setWarranties((current) => ({
+                            ...current,
+                            items: current.items.map((row) =>
+                              row.id === item.id ? { ...row, label: event.target.value } : row
+                            ),
+                          }))
+                        }
+                      />
+                    </label>
+                    <label className="block text-sm">
+                      Años
+                      <input
+                        type="number"
+                        min={0}
+                        className={`${field} mt-1`}
+                        value={item.years}
+                        onChange={(event) =>
+                          setWarranties((current) => ({
+                            ...current,
+                            items: current.items.map((row) =>
+                              row.id === item.id
+                                ? { ...row, years: Number(event.target.value) || 0 }
+                                : row
+                            ),
+                          }))
+                        }
+                      />
+                    </label>
+                  </div>
+                  <label className="mt-2 block text-sm">
+                    Detalle
+                    <input
+                      className={`${field} mt-1`}
+                      value={item.detail}
+                      onChange={(event) =>
+                        setWarranties((current) => ({
+                          ...current,
+                          items: current.items.map((row) =>
+                            row.id === item.id ? { ...row, detail: event.target.value } : row
+                          ),
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="mt-3 text-sm font-semibold text-[#1f6b45] underline"
+              onClick={() =>
+                setWarranties((current) => ({
+                  ...current,
+                  items: [
+                    ...current.items,
+                    {
+                      id: `custom-${crypto.randomUUID().slice(0, 8)}`,
+                      label: "Garantía adicional",
+                      years: 1,
+                      detail: "",
+                      enabled: true,
+                    },
+                  ],
+                }))
+              }
+            >
+              Agregar garantía
+            </button>
+            <label className="mt-3 block text-sm">
+              Nota
+              <textarea
+                rows={2}
+                className={`${field} mt-1`}
+                value={warranties.notes}
+                onChange={(event) =>
+                  setWarranties((current) => ({ ...current, notes: event.target.value }))
+                }
+              />
+            </label>
+          </section>
+
+          <section className="rounded-2xl border border-[#ddd6c8] bg-white p-5">
             <h2 className="font-semibold">Cotizar</h2>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <label className="text-sm">
@@ -567,32 +748,44 @@ function KitsInner() {
                 />
               </label>
             </div>
-            <label className="mt-3 flex items-center gap-2 text-sm">
+            <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-[#6d7c74]">Costo de solo los equipos</dt>
+                <dd className="font-semibold">{cop.format(equipmentCostCOP)}</dd>
+              </div>
+              <div>
+                <dt className="text-[#6d7c74]">Ganancia total</dt>
+                <dd className="font-semibold">
+                  {cop.format(gananciaCOP)}
+                  <span className="ml-1 font-normal text-[#6d7c74]">
+                    · {gananciaPercent.toLocaleString("es-CO", { maximumFractionDigits: 1 })}% sobre el costo
+                  </span>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[#6d7c74]">Suma de los precios</dt>
+                <dd className="font-semibold">{cop.format(priced.subtotalCOP)}</dd>
+              </div>
+              <div>
+                <dt className="text-[#6d7c74]">IVA de todo el proyecto</dt>
+                <dd className="font-semibold">{cop.format(priced.ivaCOP)}</dd>
+              </div>
+            </dl>
+            <label className="mt-4 flex items-center gap-2 text-sm font-semibold">
               <input
                 type="checkbox"
                 checked={chargeIva}
                 onChange={(event) => setChargeIva(event.target.checked)}
               />
-              Cobrar IVA en los ítems gravados
+              Incluir el IVA en la suma final
             </label>
-            <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="text-[#6d7c74]">Costo</dt>
-                <dd className="font-semibold">{cop.format(totals.costCOP)}</dd>
-              </div>
-              <div>
-                <dt className="text-[#6d7c74]">Ganancia</dt>
-                <dd className="font-semibold">{cop.format(totals.subtotalCOP - totals.costCOP)}</dd>
-              </div>
-              <div>
-                <dt className="text-[#6d7c74]">IVA</dt>
-                <dd className="font-semibold">{cop.format(totals.ivaCOP)}</dd>
-              </div>
-              <div>
-                <dt className="text-[#6d7c74]">Total al cliente</dt>
-                <dd className="text-lg font-semibold">{cop.format(totals.totalCOP)}</dd>
-              </div>
-            </dl>
+            <p className="mt-2 text-sm text-[#4d5c55]">
+              {chargeIva
+                ? `La suma final lleva ${cop.format(priced.ivaCOP)} de IVA, el de los productos marcados.`
+                : `La suma final queda sin IVA. Esos ${cop.format(priced.ivaCOP)} no se le cobran al cliente.`}
+            </p>
+            <p className="mt-3 text-sm text-[#6d7c74]">Suma final</p>
+            <p className="text-lg font-semibold">{cop.format(totals.totalCOP)}</p>
             <div className="mt-4 flex flex-wrap gap-2">
               <button
                 type="button"
@@ -641,6 +834,49 @@ function KitsInner() {
   );
 }
 
+function kitWarrantyDefaults(): SystemWarranties {
+  const base = cloneWarranties();
+  base.notes =
+    "Garantías de fábrica de los equipos de este kit. La mano de obra de Genera Solutions SAS es de 1 año, salvo que aquí se escriba otra cosa.";
+  return base;
+}
+
+function applyClientTotals(totals: ServiceQuoteTotals, lines: SolarKitLine[]): ServiceQuoteTotals {
+  const priced = totals.lines.map((row) => {
+    const source = lines.find((line) => line.key === row.key);
+    if (source?.clientTotalCOP == null || !Number.isFinite(source.clientTotalCOP)) return row;
+    const saleTotal = Math.max(0, Math.round(source.clientTotalCOP));
+    const qty = row.qty > 0 ? row.qty : 1;
+    const ivaTotal = source.applyIva ? Math.round(saleTotal * IVA_RATE) : 0;
+    return {
+      ...row,
+      saleUnitCOP: Math.round(saleTotal / qty),
+      saleTotalCOP: saleTotal,
+      ivaUnitCOP: Math.round(ivaTotal / qty),
+      ivaTotalCOP: ivaTotal,
+      applyIva: source.applyIva,
+    };
+  });
+  const subtotalCOP = priced.reduce((sum, row) => sum + row.saleTotalCOP, 0);
+  const ivaCOP = priced.reduce((sum, row) => sum + row.ivaTotalCOP, 0);
+  const costCOP = priced.reduce((sum, row) => sum + Math.round(row.costUnitCOP * row.qty), 0);
+  return { ...totals, lines: priced, subtotalCOP, ivaCOP, totalCOP: subtotalCOP + ivaCOP, costCOP };
+}
+
+function withoutProjectIva(totals: ServiceQuoteTotals): ServiceQuoteTotals {
+  return {
+    ...totals,
+    ivaCOP: 0,
+    totalCOP: totals.subtotalCOP,
+    lines: totals.lines.map((line) => ({
+      ...line,
+      ivaUnitCOP: 0,
+      ivaTotalCOP: 0,
+      applyIva: false,
+    })),
+  };
+}
+
 function insertBeforeCommercial(lines: SolarKitLine[], line: SolarKitLine): SolarKitLine[] {
   const index = lines.findIndex((row) => !row.itemId);
   if (index < 0) return [...lines, line];
@@ -652,6 +888,8 @@ function kitFromQuote(quote: SavedQuote): SolarKit {
     id: `quote-${quote.id}`,
     name: quote.name || "Kit solar",
     kwp: quote.systemKwp || 0,
+    sizeLabel: quote.kitSizeLabel || (quote.systemKwp ? `${quote.systemKwp} kW` : ""),
+    investmentText: quote.serviceDescription || "",
     summary: quote.clientName ? `Cotización de ${quote.clientName}` : "Cotización guardada",
     notes: [],
     lines: (quote.quoteLines ?? []).map((line) => ({
@@ -662,6 +900,7 @@ function kitFromQuote(quote: SavedQuote): SolarKit {
       marginPercent: line.marginPercent,
       costUnitCOP: line.costUnitCOP,
       applyIva: line.applyIva,
+      clientTotalCOP: line.clientTotalCOP,
     })),
   };
 }
@@ -730,7 +969,10 @@ function KitLineRow({
             className={`${field} mt-1`}
             value={line.costUnitCOP}
             onChange={(event) =>
-              onChange(line.key, { costUnitCOP: Math.max(0, Number(event.target.value) || 0) })
+              onChange(line.key, {
+                costUnitCOP: Math.max(0, Number(event.target.value) || 0),
+                clientTotalCOP: undefined,
+              })
             }
           />
         </label>
@@ -740,10 +982,34 @@ function KitLineRow({
             type="number"
             className={`${field} mt-1`}
             value={line.marginPercent}
-            onChange={(event) => onChange(line.key, { marginPercent: Number(event.target.value) || 0 })}
+            onChange={(event) =>
+              onChange(line.key, {
+                marginPercent: Number(event.target.value) || 0,
+                clientTotalCOP: undefined,
+              })
+            }
           />
         </label>
       </div>
+      <label className="mt-2 block">
+        Aporte interno al total
+        <input
+          type="number"
+          min={0}
+          className={`${field} mt-1`}
+          value={line.clientTotalCOP ?? Math.round(sale * line.qty)}
+          onChange={(event) => {
+            const total = Math.max(0, Math.round(Number(event.target.value) || 0));
+            const qty = line.qty > 0 ? line.qty : 1;
+            const margin =
+              line.costUnitCOP > 0
+                ? Math.round((total / qty / line.costUnitCOP - 1) * 1000) / 10
+                : line.marginPercent;
+            onChange(line.key, { clientTotalCOP: total, marginPercent: margin });
+          }}
+        />
+      </label>
+      <p className="mt-1 text-xs text-[#6d7c74]">No sale en la cotización. Solo suma al total del proyecto.</p>
       <label className="mt-3 flex items-center gap-2">
         <input
           type="checkbox"
@@ -752,9 +1018,8 @@ function KitLineRow({
         />
         Lleva IVA
       </label>
-      <p className="mt-2 font-semibold">
-        {cop.format(sale * line.qty)}
-        {line.applyIva ? " · con IVA" : " · sin IVA"}
+      <p className="mt-2 text-xs text-[#6d7c74]">
+        {line.applyIva ? "Este producto entra en el IVA del proyecto." : "Este producto no lleva IVA."}
       </p>
     </div>
   );

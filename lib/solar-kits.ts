@@ -11,6 +11,8 @@ export interface SolarKitLine {
   marginPercent: number;
   costUnitCOP: number;
   applyIva: boolean;
+  /** Precio total que ve el cliente, antes de IVA. Vacío: se calcula con costo y ganancia. */
+  clientTotalCOP?: number;
   missing?: boolean;
 }
 
@@ -18,9 +20,32 @@ export interface SolarKit {
   id: string;
   name: string;
   kwp: number;
+  /** Lo que se escribe en la cotización: 2,5 kW, 3 kW, 5 kW, 8 kW u otro. */
+  sizeLabel?: string;
+  /** Texto de la sección Inversión. */
+  investmentText?: string;
   summary: string;
   notes: string[];
   lines: SolarKitLine[];
+}
+
+export const KIT_SIZES: { label: string; kwp: number }[] = [
+  { label: "2,5 kW", kwp: 2.5 },
+  { label: "3 kW", kwp: 3 },
+  { label: "5 kW", kwp: 5 },
+  { label: "8 kW", kwp: 8 },
+];
+
+export function parseKitSize(text: string): number {
+  const match = text.match(/(\d+(?:[.,]\d+)?)/);
+  if (!match) return 0;
+  const value = Number(match[1].replace(",", "."));
+  return Number.isFinite(value) ? value : 0;
+}
+
+export function kitInvestmentText(size: string): string {
+  const label = size.trim() || "este tamaño";
+  return `Kit solar de ${label}. Incluye los equipos de la lista.`;
 }
 
 const EQUIPMENT_MARGIN = 20;
@@ -122,6 +147,8 @@ export function buildSeedKits(inventory: InventoryItem[]): SolarKit[] {
       id: "kit-solar-3",
       name: "Kit 3 kW",
       kwp: 3.25,
+      sizeLabel: "3 kW",
+      investmentText: kitInvestmentText("3 kW"),
       summary: "5 paneles de 650 W · inversor Deye 5 kW · batería Pytes 5 kW",
       notes: [
         "5 × 650 W = 3,25 kWp. El inversor y la batería son de 5 kW, como pidió el ejemplo.",
@@ -137,6 +164,8 @@ export function buildSeedKits(inventory: InventoryItem[]): SolarKit[] {
       id: "kit-solar-5",
       name: "Kit 5 kW",
       kwp: 5.2,
+      sizeLabel: "5 kW",
+      investmentText: kitInvestmentText("5 kW"),
       summary: "8 paneles de 650 W · 5,2 kWp · mismo inversor y batería de 5 kW",
       notes: [
         "8 × 650 W = 5,2 kWp, lo más cercano a 5 kW con el panel de 650 W.",
@@ -157,9 +186,22 @@ export function emptySolarKit(): SolarKit {
     id,
     name: "Kit nuevo",
     kwp: 0,
+    sizeLabel: "",
+    investmentText: kitInvestmentText(""),
     summary: "Armado a mano desde el inventario.",
     notes: [],
     lines: commercialLines(id),
+  };
+}
+
+function fillKitText(kit: SolarKit): SolarKit {
+  const sizeLabel =
+    kit.sizeLabel?.trim() ||
+    (kit.id === "kit-solar-3" ? "3 kW" : kit.id === "kit-solar-5" ? "5 kW" : kit.kwp ? `${kit.kwp} kW` : "");
+  return {
+    ...kit,
+    sizeLabel,
+    investmentText: kit.investmentText?.trim() ? kit.investmentText : kitInvestmentText(sizeLabel),
   };
 }
 
@@ -174,7 +216,7 @@ export function loadSolarKits(inventory: InventoryItem[]): SolarKit[] {
     }
     const parsed = JSON.parse(raw) as SolarKit[];
     if (!Array.isArray(parsed) || !parsed.length) return buildSeedKits(inventory);
-    return parsed;
+    return parsed.map(fillKitText);
   } catch {
     return buildSeedKits(inventory);
   }
@@ -195,6 +237,7 @@ export function kitToQuoteLines(kit: SolarKit): QuoteLineInput[] {
       applyIva: line.applyIva,
       costUnitCOP: line.costUnitCOP,
       label: line.label,
+      clientTotalCOP: line.clientTotalCOP,
     }));
 }
 
