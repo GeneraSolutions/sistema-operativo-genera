@@ -744,6 +744,14 @@ function KitLineRow({
           />
         </label>
       </div>
+      <label className="mt-3 flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={line.applyIva}
+          onChange={(event) => onChange(line.key, { applyIva: event.target.checked })}
+        />
+        Lleva IVA
+      </label>
       <p className="mt-2 font-semibold">
         {cop.format(sale * line.qty)}
         {line.applyIva ? " · con IVA" : " · sin IVA"}
