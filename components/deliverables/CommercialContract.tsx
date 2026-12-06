@@ -35,7 +35,7 @@ export function CommercialContract({
   tools?: ReactNode;
 }) {
   const equipos = p.kind === "equipos";
-  const servicios = p.kind === "servicios";
+  const servicios = p.kind === "servicios" || p.kind === "kits";
   const idDoc = formatClientDocument(
     p.clientIdType,
     p.clientNit || "",

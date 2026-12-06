@@ -185,16 +185,27 @@ function CotizadorServiciosInner() {
     }
     setSavedQuotes(localQuotes);
     if (openId) {
-      const q = localQuotes.find((row) => row.id === openId);
+      const requestedId = openId;
+      const q = localQuotes.find((row) => row.id === requestedId);
+      if (q?.kind === "kits") {
+        if (urlQuote) {
+          window.location.replace(
+            `/cotizador/kits?quote=${encodeURIComponent(requestedId)}`
+          );
+          return;
+        }
+        openId = null;
+      }
       const otherDesk =
         q?.kind === "equipos" ||
+        q?.kind === "kits" ||
         q?.kind === "epc" ||
         Boolean(q && !q.kind && q.systemKwp);
       if (otherDesk && urlQuote) {
         window.location.replace(
           q?.kind === "equipos"
-            ? `/cotizador/equipos?quote=${encodeURIComponent(openId)}`
-            : `/cotizador?quote=${encodeURIComponent(openId)}`
+            ? `/cotizador/equipos?quote=${encodeURIComponent(requestedId)}`
+            : `/cotizador?quote=${encodeURIComponent(requestedId)}`
         );
         return;
       }

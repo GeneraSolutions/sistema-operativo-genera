@@ -66,7 +66,8 @@ export function EpcProposalView({
   const warrantyItems = visibleWarrantyItems(warranties, p.includeBattery);
   const clientDocs = resolveClientDeliverables(p.toggles);
   const isEquipos = p.kind === "equipos";
-  const isServicios = p.kind === "servicios";
+  const isKits = p.kind === "kits";
+  const isServicios = p.kind === "servicios" || isKits;
   const isSimpleOffer = isEquipos || isServicios;
   const nitLabel = formatClientDocument(
     p.clientIdType,
@@ -254,15 +255,17 @@ export function EpcProposalView({
 
             {isSimpleOffer ? (
               <div className="gq-stack">
-                <p>{isServicios ? "Servicios" : "Suministro"}</p>
+                <p>{isKits ? "Kit solar" : isServicios ? "Servicios" : "Suministro"}</p>
                 <strong>
                   {p.commercialLines.length}
                   <small>{p.commercialLines.length === 1 ? " ítem" : " ítems"}</small>
                 </strong>
                 <span>
-                  {isServicios
-                    ? "Instalación u otros · con o sin equipos"
-                    : "Sin instalación · sin obra"}
+                  {isKits
+                    ? "Equipos, mano de obra, logística y viáticos"
+                    : isServicios
+                      ? "Instalación u otros · con o sin equipos"
+                      : "Sin instalación · sin obra"}
                 </span>
               </div>
             ) : (

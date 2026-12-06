@@ -362,9 +362,11 @@ export default function ArchivoPage() {
                   ? "Solo equipos"
                   : q.kind === "servicios"
                     ? "Servicios"
-                    : q.systemKwp
-                      ? `${q.systemKwp} kWp`
-                      : "",
+                    : q.kind === "kits"
+                      ? "Kit solar"
+                      : q.systemKwp
+                        ? `${q.systemKwp} kWp`
+                        : "",
                 q.clientCity,
                 q.savedByName || q.savedBy,
                 when(q.savedAt),
@@ -374,7 +376,9 @@ export default function ArchivoPage() {
                   ? { tone: "info", text: "Solo equipos" }
                   : q.kind === "servicios"
                     ? { tone: "info", text: "Servicios" }
-                    : undefined
+                    : q.kind === "kits"
+                      ? { tone: "info", text: "Kit solar" }
+                      : undefined
               }
               onOpen={() => openQuote(q)}
               onDelete={() => removeQuote(q.id)}
@@ -484,9 +488,11 @@ export default function ArchivoPage() {
                   ? "Solo equipos"
                   : q.kind === "servicios"
                     ? "Servicios"
-                    : q.systemKwp
-                      ? `${q.systemKwp} kWp`
-                      : "",
+                    : q.kind === "kits"
+                      ? "Kit solar"
+                      : q.systemKwp
+                        ? `${q.systemKwp} kWp`
+                        : "",
                 when(q.savedAt),
               ]}
               onOpen={() => openQuote(q)}

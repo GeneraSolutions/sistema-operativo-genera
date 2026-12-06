@@ -189,17 +189,28 @@ function CotizadorEquiposInner() {
     }
     setSavedQuotes(localQuotes);
     if (openId) {
-      const q = localQuotes.find((row) => row.id === openId);
+      const requestedId = openId;
+      const q = localQuotes.find((row) => row.id === requestedId);
+      if (q?.kind === "kits") {
+        if (urlQuote) {
+          window.location.replace(
+            `/cotizador/kits?quote=${encodeURIComponent(requestedId)}`
+          );
+          return;
+        }
+        openId = null;
+      }
       const otherDesk =
         q?.kind === "servicios" ||
+        q?.kind === "kits" ||
         q?.kind === "epc" ||
         Boolean(q && q.kind !== "equipos" && q.systemKwp);
       if (otherDesk && urlQuote) {
         // El enlace pide esa cotización: se abre en su mesa.
         window.location.replace(
           q?.kind === "servicios"
-            ? `/cotizador/servicios?quote=${encodeURIComponent(openId)}`
-            : `/cotizador?quote=${encodeURIComponent(openId)}`
+            ? `/cotizador/servicios?quote=${encodeURIComponent(requestedId)}`
+            : `/cotizador?quote=${encodeURIComponent(requestedId)}`
         );
         return;
       }

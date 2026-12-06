@@ -104,7 +104,7 @@ export interface ProposalToggles {
   deliverables?: Partial<ClientDeliverables>;
 }
 
-export type ProposalKind = "epc" | "equipos" | "servicios";
+export type ProposalKind = "epc" | "equipos" | "servicios" | "kits";
 
 export interface ParticularTerm {
   id: string;

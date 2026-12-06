@@ -90,7 +90,8 @@ export function EpcProposalClassic({
   const warrantyItems = visibleWarrantyItems(warranties, p.includeBattery);
   const clientDocs = resolveClientDeliverables(p.toggles);
   const isEquipos = p.kind === "equipos";
-  const isServicios = p.kind === "servicios";
+  const isKits = p.kind === "kits";
+  const isServicios = p.kind === "servicios" || isKits;
   const isSimpleOffer = isEquipos || isServicios;
   // isSimpleOffer: equipos o servicios (sin planta kWp)
   const nitLabel = formatClientDocument(
@@ -117,11 +118,13 @@ export function EpcProposalClassic({
             <BrandLogo height={32} />
           )}
           {p.companyName} ·{" "}
-          {isServicios
-            ? "Cotización de servicios"
-            : isEquipos
-              ? "Cotización de equipos"
-              : "Cotización"}
+          {isKits
+            ? "Cotización de kit solar"
+            : isServicios
+              ? "Cotización de servicios"
+              : isEquipos
+                ? "Cotización de equipos"
+                : "Cotización"}
         </div>
         <div className="flex items-center gap-2 print:hidden">
           {clientDocs.contrato ? (

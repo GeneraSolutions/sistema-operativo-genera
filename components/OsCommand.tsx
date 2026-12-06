@@ -177,7 +177,9 @@ export function OsCommand({
                 ? "Solo equipos"
                 : q.kind === "servicios"
                   ? "Servicios"
-                  : q.systemKwp && !/kwp/i.test(q.name || "")
+                  : q.kind === "kits"
+                    ? "Kit solar"
+                    : q.systemKwp && !/kwp/i.test(q.name || "")
                     ? `${q.systemKwp} kWp`
                     : "",
               q.clientCity,

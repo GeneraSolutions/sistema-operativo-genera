@@ -318,6 +318,9 @@ export function quotesForCotizador(
   if (opts.kind === "servicios") {
     return channel.filter((q) => q.kind === "servicios");
   }
+  if (opts.kind === "kits") {
+    return channel.filter((q) => q.kind === "kits");
+  }
   if (opts.kind === "epc") {
     return channel.filter((q) => !q.kind || q.kind === "epc");
   }
@@ -328,6 +331,7 @@ export function quoteDeskPath(quote: SavedQuote): string {
   const q = encodeURIComponent(quote.id);
   if (quote.kind === "equipos") return `/cotizador/equipos?quote=${q}`;
   if (quote.kind === "servicios") return `/cotizador/servicios?quote=${q}`;
+  if (quote.kind === "kits") return `/cotizador/kits?quote=${q}`;
   return `/cotizador?quote=${q}`;
 }
 

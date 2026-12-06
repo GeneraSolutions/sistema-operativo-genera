@@ -465,7 +465,7 @@ function CotizadorInner() {
     // si no, esta mesa abre en blanco o recupera su borrador.
     if (!urlQuote && openId) {
       const pinned = loadSavedQuotes().find((q) => q.id === openId);
-      if (pinned && (pinned.kind === "equipos" || pinned.kind === "servicios")) {
+      if (pinned && (pinned.kind === "equipos" || pinned.kind === "servicios" || pinned.kind === "kits")) {
         openId = null;
       }
     }
@@ -607,6 +607,12 @@ function CotizadorInner() {
     if (saved?.kind === "servicios") {
       window.location.replace(
         `/cotizador/servicios?quote=${encodeURIComponent(saved.id)}`
+      );
+      return;
+    }
+    if (saved?.kind === "kits") {
+      window.location.replace(
+        `/cotizador/kits?quote=${encodeURIComponent(saved.id)}`
       );
       return;
     }
@@ -1653,6 +1659,12 @@ function CotizadorInner() {
     if (q.kind === "servicios") {
       window.location.replace(
         `/cotizador/servicios?quote=${encodeURIComponent(q.id)}`
+      );
+      return;
+    }
+    if (q.kind === "kits") {
+      window.location.replace(
+        `/cotizador/kits?quote=${encodeURIComponent(q.id)}`
       );
       return;
     }
