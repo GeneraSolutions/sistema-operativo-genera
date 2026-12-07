@@ -7,6 +7,7 @@ import { ClientIdFields } from "@/components/ClientIdFields";
 import { ClientRutPanel } from "@/components/ClientRutPanel";
 import { ContractCedulaCheck } from "@/components/deliverables/ContractCedulaCheck";
 import { ParticularTermsEditor } from "@/components/deliverables/ParticularTermsEditor";
+import { ClientQuoteShare } from "@/components/cotizador/ClientQuoteShare";
 import { EpcProposalView } from "@/components/proposal/EpcProposalView";
 import { WorkFold } from "@/components/WorkFold";
 import { isAliadoRole } from "@/lib/auth/roles";
@@ -707,6 +708,7 @@ function CotizadorEquiposInner() {
         ) : null}
       </div>
       {saveFlash ? <p className="mb-3 text-sm text-[#1f6b45]">{saveFlash}</p> : null}
+      {commercialProposalId ? <ClientQuoteShare proposalId={commercialProposalId} /> : null}
       {linkFlash ? <p className="mb-3 text-sm text-[#1f6b45]">{linkFlash}</p> : null}
 
       <section className="os-panel mb-5 rounded-2xl border border-[#ddd6c8] bg-white p-4 print:hidden">

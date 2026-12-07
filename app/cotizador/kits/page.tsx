@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { ClientQuoteShare } from "@/components/cotizador/ClientQuoteShare";
 import { KitVoiceOrder } from "@/components/cotizador/KitVoiceOrder";
 import { EpcProposalView } from "@/components/proposal/EpcProposalView";
 import { isAliadoRole } from "@/lib/auth/roles";
@@ -96,6 +97,8 @@ function KitsInner() {
   const [chargeIva, setChargeIva] = useState(true);
   const [gain, setGain] = useState(20);
   const [quoteId, setQuoteId] = useState("");
+  const [commercialProposalId, setCommercialProposalId] = useState("");
+  const [publishing, setPublishing] = useState(false);
   const [savedQuotes, setSavedQuotes] = useState<SavedQuote[]>([]);
   const [flash, setFlash] = useState("");
   const [showDoc, setShowDoc] = useState(false);
@@ -129,6 +132,7 @@ function KitsInner() {
         setDraft(opened);
         setActiveId(opened.id);
         setQuoteId(quote.id);
+        setCommercialProposalId(quote.commercialProposalId ?? "");
         setClientName(quote.clientName || "");
         setClientCity(quote.clientCity || "");
         setChargeIva(quote.chargeIva);
@@ -137,6 +141,7 @@ function KitsInner() {
         return;
       }
     }
+    setCommercialProposalId("");
     setDraft(stored[0] ? structuredClone(stored[0]) : null);
     setActiveId(stored[0]?.id ?? null);
     setReady(true);
@@ -217,6 +222,7 @@ function KitsInner() {
     setActiveId(kit.id);
     setDraft(structuredClone(kit));
     setQuoteId("");
+    setCommercialProposalId("");
     setShowDoc(false);
     setFlash("");
   }
@@ -357,10 +363,11 @@ function KitsInner() {
     setDraft(kit);
     setActiveId(kit.id);
     setQuoteId("");
+    setCommercialProposalId("");
     setShowDoc(false);
   }
 
-  async function saveQuote() {
+  async function saveQuote(opts?: { publishedId?: string; quiet?: boolean }) {
     if (!draft || !proposal) return;
     const id = quoteId || crypto.randomUUID();
     const quote: SavedQuote = {
@@ -398,6 +405,7 @@ function KitsInner() {
         protectionAc: 0,
       },
       quoteLines,
+      commercialProposalId: opts?.publishedId || commercialProposalId || undefined,
       qtyLocked: true,
       warranties: cloneWarranties(warranties),
       toggles,
@@ -443,16 +451,53 @@ function KitsInner() {
           kind: "kits",
         })
       );
-      setShowDoc(true);
-      setFlash(
-        res.ok
-          ? "Cotización del kit guardada."
-          : "Quedó en este equipo. No llegó al servidor."
-      );
+      if (!opts?.quiet) {
+        setShowDoc(true);
+        setFlash(
+          res.ok
+            ? "Cotización del kit guardada."
+            : "Quedó en este equipo. No llegó al servidor."
+        );
+        window.setTimeout(() => setFlash(""), 4000);
+      }
     } catch {
-      setFlash("No se pudo guardar la cotización.");
+      if (!opts?.quiet) {
+        setFlash("No se pudo guardar la cotización.");
+        window.setTimeout(() => setFlash(""), 4000);
+      }
     }
-    window.setTimeout(() => setFlash(""), 4000);
+  }
+
+  async function shareWithClient() {
+    if (!proposal || !draft) return;
+    const id = commercialProposalId || crypto.randomUUID();
+    setPublishing(true);
+    try {
+      const body = { ...proposal, id };
+      const res = await fetch("/api/propuestas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setFlash(data.error || "No se pudo publicar el enlace.");
+        window.setTimeout(() => setFlash(""), 4000);
+        return;
+      }
+      saveProposal(body);
+      setCommercialProposalId(id);
+      const url = `${window.location.origin}/propuesta/epc/${id}`;
+      await navigator.clipboard?.writeText(url).catch(() => undefined);
+      await saveQuote({ publishedId: id, quiet: true });
+      setFlash("Enlace copiado. Envíelo por WhatsApp o péguelo al cliente.");
+      window.setTimeout(() => setFlash(""), 5000);
+    } catch {
+      setFlash("Sin conexión para publicar el enlace.");
+      window.setTimeout(() => setFlash(""), 4000);
+    } finally {
+      setPublishing(false);
+    }
   }
 
   const equipment = draft?.lines.filter((line) => line.itemId) ?? [];
@@ -874,7 +919,16 @@ function KitsInner() {
               >
                 {showDoc ? "Ocultar cotización" : "Ver cotización"}
               </button>
+              <button
+                type="button"
+                className="rounded-xl border border-[#1f6b45] bg-[#f3faf6] px-4 py-2.5 text-sm font-semibold text-[#1f6b45] disabled:opacity-50"
+                disabled={!proposal || publishing}
+                onClick={() => void shareWithClient()}
+              >
+                {publishing ? "Publicando enlace…" : "Compartir con el cliente"}
+              </button>
             </div>
+            {commercialProposalId ? <ClientQuoteShare proposalId={commercialProposalId} /> : null}
             {flash ? <p className="mt-3 text-sm text-[#1f6b45]">{flash}</p> : null}
           </section>
 

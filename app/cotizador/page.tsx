@@ -34,6 +34,7 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { ClientIdFields } from "@/components/ClientIdFields";
 import { ClientRutPanel } from "@/components/ClientRutPanel";
 import { EnergyBillPanel } from "@/components/EnergyBillPanel";
+import { ClientQuoteShare } from "@/components/cotizador/ClientQuoteShare";
 import { RequirementBrief } from "@/components/cotizador/RequirementBrief";
 import { EpcProposalView } from "@/components/proposal/EpcProposalView";
 import { Toggle } from "@/components/Toggle";
@@ -4551,6 +4552,11 @@ function CotizadorInner() {
                 </>
               ) : null}
             </p>
+          ) : null}
+          {commercialProposalId ? (
+            <div className="print:hidden">
+              <ClientQuoteShare proposalId={commercialProposalId} />
+            </div>
           ) : null}
           {linkFlash ? (
             <p className="text-center text-sm font-medium text-[#1f6b45] print:hidden">
