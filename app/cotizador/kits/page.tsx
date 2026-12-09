@@ -36,6 +36,7 @@ import {
   emptySolarKit,
   KIT_SIZES,
   kitInvestmentText,
+  kitCommercialLines,
   kitToQuoteLines,
   lineFromInventory,
   loadSolarKits,
@@ -208,13 +209,7 @@ function KitsInner() {
       companyTag: "COTIZACIÓN DE KIT SOLAR · Genera Solutions SAS",
       systemKwp: draft.kwp,
       mountLabel: draft.sizeLabel?.trim() || (draft.kwp ? `${draft.kwp} kW` : "Kit solar"),
-      commercialLines: totals.lines.map((line, index) => ({
-        index: index + 1,
-        title: line.label,
-        description: line.qty > 1 ? `${line.qty.toLocaleString("es-CO")} ${line.unit}` : "",
-        qty: line.qty,
-        unit: line.unit,
-      })),
+      commercialLines: kitCommercialLines(totals.lines),
     };
   }, [draft, quoteLines.length, quoteId, clientName, clientCity, totals, warranties]);
 

@@ -1,5 +1,6 @@
 import type { QuoteLineInput } from "@/lib/quote-engine";
 import type { InventoryItem } from "@/types/inventory";
+import type { CommercialLine } from "@/types/proposal";
 
 const KEY = "genera.solar-kits.v1";
 
@@ -243,4 +244,64 @@ export function kitToQuoteLines(kit: SolarKit): QuoteLineInput[] {
 
 export function lineFromInventory(item: InventoryItem, qty = 1): SolarKitLine {
   return equipment(`add-${crypto.randomUUID().slice(0, 8)}`, item.id, qty, [item]);
+}
+
+/** Las 8 categorías de la cotización de sistema, en el mismo orden y con el mismo nombre. */
+const KIT_QUOTE_GROUPS: { title: string; categories: string[] }[] = [
+  { title: "Sistema de Inversión y Conversión", categories: ["inverter", "microinverter"] },
+  { title: "Sistema de Captación Fotovoltaica (Paneles)", categories: ["panel"] },
+  { title: "Sistema de Almacenamiento de Energía", categories: ["battery"] },
+  { title: "Infraestructura de Canalización y Ductería", categories: ["lszh_sheath", "metal_channel"] },
+  { title: "Centro de Control y Protecciones Eléctricas", categories: ["protection_dc", "protection_ac", "dps", "protection_box", "combiner", "ground_rod"] },
+  { title: "Kit de Conectividad, Cableado y Monitoreo", categories: ["cabling", "ac_cable", "mc4", "ground_cable", "ev_charger"] },
+  { title: "Soporte Estructural y Anclaje Certificado", categories: ["structure"] },
+  { title: "Ingeniería, Gestión Legal y Logística", categories: ["servicio"] },
+];
+
+function kitQty(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10).replace(".", ",");
+}
+
+function describeKitGroup(
+  rows: { label: string; qty: number }[]
+): string {
+  if (!rows.length) return "No incluido en este alcance";
+  const shown = rows.slice(0, 3).map((row) =>
+    row.qty > 1 ? `${kitQty(row.qty)} × ${row.label}` : row.label
+  );
+  const rest = rows.length - shown.length;
+  return rest > 0 ? `${shown.join(" · ")} · y ${rest} más` : shown.join(" · ");
+}
+
+/**
+ * Agrupa los ítems del kit como la cotización de sistema:
+ * 8 categorías, sin listar cada tornillo ni cada metro de cable.
+ */
+export function kitCommercialLines(
+  lines: { category?: string; label: string; qty: number; itemId?: string }[]
+): CommercialLine[] {
+  const buckets = KIT_QUOTE_GROUPS.map(() => [] as { label: string; qty: number }[]);
+  for (const line of lines) {
+    if (!(line.qty > 0) || !line.label.trim()) continue;
+    let group = KIT_QUOTE_GROUPS.findIndex((g) =>
+      line.category ? g.categories.includes(line.category) : false
+    );
+    if (group < 0) group = KIT_QUOTE_GROUPS.length - 1;
+    buckets[group].push({ label: line.label.trim(), qty: line.qty });
+  }
+  return KIT_QUOTE_GROUPS.map((group, index) => {
+    const rows = buckets[index];
+    const qtyGroup = index <= 2;
+    return {
+      index: index + 1,
+      title: group.title,
+      description: describeKitGroup(rows),
+      qty: rows.length
+        ? qtyGroup
+          ? rows.reduce((sum, row) => sum + row.qty, 0)
+          : 1
+        : 0,
+      unit: "und",
+    };
+  });
 }

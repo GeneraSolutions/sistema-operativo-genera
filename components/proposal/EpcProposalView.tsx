@@ -347,9 +347,7 @@ export function EpcProposalView({
           title="La inversión"
           hint={
             isKits
-              ? p.mountLabel && p.mountLabel !== "—"
-                ? p.mountLabel
-                : "Total del kit"
+              ? "Suministros y servicios integrales · 8 categorías"
               : isServicios
                 ? "Servicios e ítems · alcance según descripción"
                 : isEquipos
@@ -370,24 +368,22 @@ export function EpcProposalView({
                   <strong>{line.title}</strong>
                   <p>{line.description}</p>
                 </div>
-                {isKits ? null : (
-                  <b>
-                    {showLinePrices ? cop.format(line.saleTotalCOP ?? 0) : line.qty}
-                    {showLinePrices ? <em>× {line.qty}</em> : null}
-                  </b>
-                )}
+                <b>
+                  {showLinePrices && !isKits ? cop.format(line.saleTotalCOP ?? 0) : line.qty}
+                  {showLinePrices && !isKits ? <em>× {line.qty}</em> : null}
+                </b>
               </article>
             ))}
           </div>
-          {isKits ? null : (
           <p className="gq-hint">
-            {isServicios
-              ? "Cotización de servicios Genera Solutions SAS. Los equipos del inventario, si aparecen, se facturan junto con el alcance descrito."
-              : isEquipos
-                ? "Suministro de equipos. No incluye instalación, ingeniería, visita técnica ni obra civil."
-                : "Inversión llave en mano. El desglose de costos unitarios es interno de Genera Solutions SAS."}
+            {isKits
+              ? "Inversión del kit completo. El desglose por ítem es interno de Genera Solutions SAS."
+              : isServicios
+                ? "Cotización de servicios Genera Solutions SAS. Los equipos del inventario, si aparecen, se facturan junto con el alcance descrito."
+                : isEquipos
+                  ? "Suministro de equipos. No incluye instalación, ingeniería, visita técnica ni obra civil."
+                  : "Inversión llave en mano. El desglose de costos unitarios es interno de Genera Solutions SAS."}
           </p>
-          )}
           {p.withholdingsNote ? <p className="gq-note">{p.withholdingsNote}</p> : null}
           <div className="gq-settle">
           <div className="gq-math">

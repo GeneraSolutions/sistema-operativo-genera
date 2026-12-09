@@ -330,9 +330,7 @@ export function EpcProposalClassic({
             title={isKits ? "La inversión" : isServicios ? "Ítems cotizados" : isSimpleOffer ? "Equipos cotizados" : "Equipos y servicios"}
             subtitle={
               isKits
-                ? p.mountLabel && p.mountLabel !== "—"
-                  ? p.mountLabel
-                  : "Total del kit"
+                ? "Suministros y servicios integrales · 8 categorías"
                 : isServicios
                   ? "Servicios e ítems · alcance según descripción"
                   : isEquipos
@@ -347,9 +345,9 @@ export function EpcProposalClassic({
           ) : null}
           <div className="overflow-hidden rounded-2xl border border-[#1e2d4a] bg-[#10182c]">
             <div className="border-b border-[#1e2d4a] px-4 py-3 text-xs font-semibold tracking-[0.16em] text-[#8aa0c2] uppercase">
-              {isSimpleOffer
-                ? `${p.commercialLines.length} ítem${p.commercialLines.length === 1 ? "" : "s"}`
-                : "Suministros y servicios integrales · 8 categorías"}
+              {isKits || !isSimpleOffer
+                ? "Suministros y servicios integrales · 8 categorías"
+                : `${p.commercialLines.length} ítem${p.commercialLines.length === 1 ? "" : "s"}`}
             </div>
             <table className="w-full text-left text-sm">
               <thead className="text-[#6b7c99]">
@@ -397,7 +395,7 @@ export function EpcProposalClassic({
               <Row k="Valor total" v={cop.format(p.totalCOP)} strong />
               <p className="pt-1 text-xs text-[#6b7c99]">
                 {isKits
-                  ? "El valor total es el del kit completo. Los ítems no tienen precio por separado."
+                  ? "Inversión del kit completo. El desglose por ítem es interno de Genera Solutions SAS."
                   : isServicios
                     ? "Cotización de servicios Genera Solutions SAS."
                     : isEquipos
