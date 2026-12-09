@@ -98,6 +98,7 @@ function CotizadorServiciosInner() {
   );
   const [addItemId, setAddItemId] = useState("");
   const [addItemQuery, setAddItemQuery] = useState("");
+  const [openLineKey, setOpenLineKey] = useState<string | null>(null);
   const [productMenuOpen, setProductMenuOpen] = useState(false);
   const [openCategory, setOpenCategory] = useState<string | null>(null);
   const productMenuRef = useRef<HTMLDivElement>(null);
@@ -369,20 +370,19 @@ function CotizadorServiciosInner() {
   }
 
   function addCustomLine() {
-    setQuoteLines((rows) => {
-      if (rows.length >= MAX_SERVICE_LINES) return rows;
-      return [...rows, blankServiceLine("Descripción del servicio")];
-    });
+    if (quoteLines.length >= MAX_SERVICE_LINES) return;
+    const line = blankServiceLine("Descripción del servicio");
+    setQuoteLines((rows) => [...rows, line]);
+    setOpenLineKey(line.key);
   }
 
   function addFromInventory(itemId: string) {
     const id = itemId || addItemId;
     const item = inventory.find((i) => i.id === id);
-    if (!item) return;
-    setQuoteLines((rows) => {
-      if (rows.length >= MAX_SERVICE_LINES) return rows;
-      return [...rows, serviceLineFromInventory(item, 1)];
-    });
+    if (!item || quoteLines.length >= MAX_SERVICE_LINES) return;
+    const line = serviceLineFromInventory(item, 1);
+    setQuoteLines((rows) => [...rows, line]);
+    setOpenLineKey(line.key);
     setAddItemId("");
   }
 
@@ -421,6 +421,7 @@ function CotizadorServiciosInner() {
     );
     const lines = getStoredQuoteLines(q.id) ?? q.quoteLines ?? [];
     setQuoteLines(lines.slice(0, MAX_SERVICE_LINES));
+    setOpenLineKey(null);
     void items;
   }
 
@@ -903,100 +904,127 @@ function CotizadorServiciosInner() {
                   chargeIva && line.applyIva
                     ? Math.round(sale * IVA_RATE)
                     : 0;
+                const open = openLineKey === line.key;
+                const title =
+                  (line.label || "Ítem").split("\n")[0].trim() || "Ítem";
                 return (
                   <div
                     key={line.key}
-                    className="rounded-xl border border-[#eee8dc] p-3 text-sm"
+                    className="overflow-hidden rounded-xl border border-[#eee8dc] text-sm"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-xs text-[#6d7c74]">
-                        {item
-                          ? `${categoryLabel(item.category)} · inventario`
-                          : "Ítem libre"}{" "}
-                        · {cop.format(sale)} / und
-                        {lineIva ? ` · IVA ${cop.format(lineIva)}` : " · sin IVA"}
-                      </p>
+                    <div className="flex items-center gap-2 px-3 py-2.5">
                       <button
                         type="button"
-                        className="text-xs font-semibold text-[#9b2c2c] underline"
+                        className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+                        aria-expanded={open}
                         onClick={() =>
+                          setOpenLineKey(open ? null : line.key)
+                        }
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate font-semibold text-[#12241c]">
+                            {title}
+                          </span>
+                          <span className="block truncate text-xs text-[#6d7c74]">
+                            {item
+                              ? `${categoryLabel(item.category)} · inventario`
+                              : "Ítem libre"}{" "}
+                            · {line.qty} und · {cop.format(sale)}
+                            {lineIva ? ` · IVA ${cop.format(lineIva)}` : ""}
+                          </span>
+                        </span>
+                        <span aria-hidden className="text-[#6d7c74]">
+                          {open ? "▴" : "▾"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="shrink-0 text-xs font-semibold text-[#9b2c2c] underline"
+                        onClick={() => {
                           setQuoteLines((rows) =>
                             rows.filter((r) => r.key !== line.key)
-                          )
-                        }
+                          );
+                          setOpenLineKey((current) =>
+                            current === line.key ? null : current
+                          );
+                        }}
                       >
                         Quitar
                       </button>
                     </div>
-                    <label className="mt-2 block">
-                      Descripción
-                      <textarea
-                        className={`${field} mt-1 min-h-[64px]`}
-                        value={line.label || ""}
-                        onChange={(e) =>
-                          patchLine(line.key, { label: e.target.value })
-                        }
-                      />
-                    </label>
-                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      <label>
-                        Cantidad
-                        <input
-                          type="number"
-                          min={0}
-                          step="any"
-                          className={`${field} mt-1`}
-                          value={line.qty}
-                          onChange={(e) =>
-                            patchLine(line.key, {
-                              qty: Math.max(0, Number(e.target.value) || 0),
-                            })
-                          }
-                        />
-                      </label>
-                      <label>
-                        Precio unit. (costo)
-                        <input
-                          type="number"
-                          min={0}
-                          className={`${field} mt-1`}
-                          value={line.costUnitCOP}
-                          onChange={(e) =>
-                            patchLine(line.key, {
-                              costUnitCOP: Math.max(
-                                0,
-                                Number(e.target.value) || 0
-                              ),
-                            })
-                          }
-                        />
-                      </label>
-                      {!aliado ? (
-                        <label>
-                          Margen %
-                          <input
-                            type="number"
-                            className={`${field} mt-1`}
-                            value={line.marginPercent}
+                    {open ? (
+                      <div className="border-t border-[#eee8dc] px-3 py-3">
+                        <label className="block">
+                          Descripción
+                          <textarea
+                            className={`${field} mt-1 min-h-[64px]`}
+                            value={line.label || ""}
                             onChange={(e) =>
-                              patchLine(line.key, {
-                                marginPercent: Number(e.target.value) || 0,
-                              })
+                              patchLine(line.key, { label: e.target.value })
                             }
                           />
                         </label>
-                      ) : null}
-                    </div>
-                    <label className="mt-3 flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(line.applyIva)}
-                        onChange={(e) =>
-                          patchLine(line.key, { applyIva: e.target.checked })
-                        }
-                      />
-                      IVA 19% en este ítem
-                    </label>
+                        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                          <label>
+                            Cantidad
+                            <input
+                              type="number"
+                              min={0}
+                              step="any"
+                              className={`${field} mt-1`}
+                              value={line.qty}
+                              onChange={(e) =>
+                                patchLine(line.key, {
+                                  qty: Math.max(0, Number(e.target.value) || 0),
+                                })
+                              }
+                            />
+                          </label>
+                          <label>
+                            Precio unit. (costo)
+                            <input
+                              type="number"
+                              min={0}
+                              className={`${field} mt-1`}
+                              value={line.costUnitCOP}
+                              onChange={(e) =>
+                                patchLine(line.key, {
+                                  costUnitCOP: Math.max(
+                                    0,
+                                    Number(e.target.value) || 0
+                                  ),
+                                })
+                              }
+                            />
+                          </label>
+                          {!aliado ? (
+                            <label>
+                              Margen %
+                              <input
+                                type="number"
+                                className={`${field} mt-1`}
+                                value={line.marginPercent}
+                                onChange={(e) =>
+                                  patchLine(line.key, {
+                                    marginPercent: Number(e.target.value) || 0,
+                                  })
+                                }
+                              />
+                            </label>
+                          ) : null}
+                        </div>
+                        <label className="mt-3 flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(line.applyIva)}
+                            onChange={(e) =>
+                              patchLine(line.key, { applyIva: e.target.checked })
+                            }
+                          />
+                          IVA 19% en este ítem
+                        </label>
+                      </div>
+                    ) : null}
                   </div>
                 );
               })}
