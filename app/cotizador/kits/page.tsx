@@ -143,8 +143,13 @@ function KitsInner() {
       }
     }
     setCommercialProposalId("");
-    setDraft(stored[0] ? structuredClone(stored[0]) : null);
-    setActiveId(stored[0]?.id ?? null);
+    setQuoteId("");
+    setClientName("");
+    setClientCity("");
+    const fromLastQuote = kitFromLatestMaterials(mergeQuotes(loadSavedQuotes(), []));
+    const opening = fromLastQuote ?? (stored[0] ? structuredClone(stored[0]) : null);
+    setDraft(opening);
+    setActiveId(opening?.id ?? null);
     setReady(true);
   }, [searchParams]);
 
@@ -1025,6 +1030,24 @@ function kitFromQuote(quote: SavedQuote): SolarKit {
       applyIva: line.applyIva,
       clientTotalCOP: line.clientTotalCOP,
     })),
+  };
+}
+
+/** Lista de materiales de la última cotización de kit, sin datos del cliente. */
+function kitFromLatestMaterials(quotes: SavedQuote[]): SolarKit | null {
+  const latest = quotes.find((quote) => quote.kind === "kits" && quote.quoteLines?.length);
+  if (!latest) return null;
+  const size =
+    latest.kitSizeLabel || (latest.systemKwp ? `${latest.systemKwp} kW` : "");
+  const materials = kitFromQuote(latest);
+  return {
+    ...materials,
+    id: `kit-${crypto.randomUUID().slice(0, 8)}`,
+    name: size ? `Kit ${size}` : "Kit nuevo",
+    sizeLabel: size,
+    investmentText: kitInvestmentText(size),
+    summary: "Lista de la última cotización guardada.",
+    notes: [],
   };
 }
 

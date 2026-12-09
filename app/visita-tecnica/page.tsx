@@ -134,11 +134,11 @@ export default function VisitaTecnicaPage() {
         return;
       }
     }
-    const stored = loadStoredSiteVisit();
-    if (stored) {
-      setVisit(stored.visit);
-      setLinked(stored.linked);
-    }
+    const fresh = emptySiteVisit();
+    setVisit(fresh);
+    setLinked(false);
+    setSavedId(undefined);
+    saveStoredSiteVisit({ visit: fresh, linked: false });
     const leadId = sessionStorage.getItem(OPEN_LEAD_KEY);
     if (leadId && !openId) {
       const lead = loadLeads().find((l) => l.id === leadId);
