@@ -98,6 +98,9 @@ function CotizadorServiciosInner() {
   );
   const [addItemId, setAddItemId] = useState("");
   const [addItemQuery, setAddItemQuery] = useState("");
+  const [productMenuOpen, setProductMenuOpen] = useState(false);
+  const [openCategory, setOpenCategory] = useState<string | null>(null);
+  const productMenuRef = useRef<HTMLDivElement>(null);
   const [clientName, setClientName] = useState("");
   const [clientCity, setClientCity] = useState("");
   const [clientEmail, setClientEmail] = useState("");
@@ -153,11 +156,38 @@ function CotizadorServiciosInner() {
     kind: "servicios",
   });
   const activeInventory = inventory.filter((i) => i.active);
-  const grouped = groupInventoryByCategory(
-    activeInventory,
-    customCats,
-    addItemQuery
+  const grouped = useMemo(
+    () => groupInventoryByCategory(activeInventory, customCats, addItemQuery),
+    [inventory, customCats, addItemQuery]
   );
+
+  const selectedProduct = activeInventory.find((item) => item.id === addItemId);
+  const productLabel = selectedProduct
+    ? `${selectedProduct.brand} · ${selectedProduct.model || selectedProduct.name}`
+    : grouped.length
+      ? "Seleccionar…"
+      : "Sin coincidencias";
+
+  useEffect(() => {
+    if (!addItemQuery.trim()) return;
+    setProductMenuOpen(true);
+    setOpenCategory((current) =>
+      current && grouped.some((group) => group.id === current)
+        ? current
+        : (grouped[0]?.id ?? null)
+    );
+  }, [addItemQuery, grouped]);
+
+  useEffect(() => {
+    if (!productMenuOpen) return;
+    function onPointerDown(event: MouseEvent) {
+      if (!productMenuRef.current?.contains(event.target as Node)) {
+        setProductMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [productMenuOpen]);
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -770,31 +800,86 @@ function CotizadorServiciosInner() {
                   disabled={quoteLines.length >= MAX_SERVICE_LINES}
                 />
               </label>
-              <label className="min-w-[200px] flex-[2] text-sm">
+              <div
+                ref={productMenuRef}
+                className="relative min-w-[200px] flex-[2] text-sm"
+              >
                 <span className="mb-1 block font-medium">Producto</span>
-                <select
-                  className={field}
-                  value={addItemId}
+                <button
+                  type="button"
+                  className={`${field} flex items-center justify-between gap-2 text-left disabled:opacity-50`}
+                  aria-expanded={productMenuOpen}
+                  aria-haspopup="listbox"
                   disabled={quoteLines.length >= MAX_SERVICE_LINES}
-                  onChange={(e) => setAddItemId(e.target.value)}
+                  onClick={() => setProductMenuOpen((open) => !open)}
                 >
-                  <option value="">
-                    {grouped.length ? "Seleccionar…" : "Sin coincidencias"}
-                  </option>
-                  {grouped.map((g) => (
-                    <optgroup
-                      key={g.id}
-                      label={`${g.label} (${g.items.length})`}
-                    >
-                      {g.items.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.brand} · {item.model || item.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              </label>
+                  <span className={selectedProduct ? "text-[#12241c]" : "text-[#6d7c74]"}>
+                    {productLabel}
+                  </span>
+                  <span aria-hidden className="text-[#6d7c74]">
+                    {productMenuOpen ? "▴" : "▾"}
+                  </span>
+                </button>
+                {productMenuOpen ? (
+                  <div className="absolute z-30 mt-1 max-h-80 w-full overflow-y-auto rounded-xl border border-[#e6e0d4] bg-white shadow-lg">
+                    {grouped.length === 0 ? (
+                      <p className="px-3 py-3 text-sm text-[#6d7c74]">
+                        Sin coincidencias
+                      </p>
+                    ) : (
+                      grouped.map((group) => {
+                        const open = openCategory === group.id;
+                        return (
+                          <div
+                            key={group.id}
+                            className="border-b border-[#eee8dc] last:border-b-0"
+                          >
+                            <button
+                              type="button"
+                              className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm font-semibold text-[#12241c] hover:bg-[#f7f4ee]"
+                              aria-expanded={open}
+                              onClick={() =>
+                                setOpenCategory(open ? null : group.id)
+                              }
+                            >
+                              <span>{group.label}</span>
+                              <span className="flex items-center gap-2 text-xs font-medium text-[#6d7c74]">
+                                {group.items.length}
+                                <span aria-hidden>{open ? "▴" : "▾"}</span>
+                              </span>
+                            </button>
+                            {open ? (
+                              <ul className="max-h-56 space-y-1 overflow-y-auto border-t border-[#eee8dc] bg-[#fbfaf6] px-2 py-2">
+                                {group.items.map((item) => {
+                                  const selected = addItemId === item.id;
+                                  return (
+                                    <li key={item.id}>
+                                      <button
+                                        type="button"
+                                        className={`w-full rounded-lg px-3 py-2 text-left text-sm ${
+                                          selected
+                                            ? "bg-[#0f3d2e] font-medium text-white"
+                                            : "text-[#12241c] hover:bg-white"
+                                        }`}
+                                        onClick={() => {
+                                          setAddItemId(item.id);
+                                          setProductMenuOpen(false);
+                                        }}
+                                      >
+                                        {item.brand} · {item.model || item.name}
+                                      </button>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            ) : null}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                ) : null}
+              </div>
               <button
                 type="button"
                 className="rounded-xl bg-[#0f3d2e] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
