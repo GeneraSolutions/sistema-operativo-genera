@@ -78,6 +78,9 @@ export function EpcProposalView({
   const showLinePrices = p.commercialLines.some(
     (line) => line.saleTotalCOP != null
   );
+  const showItemPrices = showLinePrices && !isKits && p.kind !== "servicios";
+  const clientTotalLabel =
+    p.kind === "servicios" ? "Total con IVA" : "Valor total";
   const bonuses = p.bonuses.filter(
     (b) => b.id !== "ev-charger" && !/cargador\s*ev/i.test(b.title)
   );
@@ -369,8 +372,8 @@ export function EpcProposalView({
                   <p>{line.description}</p>
                 </div>
                 <b>
-                  {showLinePrices && !isKits ? cop.format(line.saleTotalCOP ?? 0) : line.qty}
-                  {showLinePrices && !isKits ? <em>× {line.qty}</em> : null}
+                  {showItemPrices ? cop.format(line.saleTotalCOP ?? 0) : line.qty}
+                  {showItemPrices ? <em>× {line.qty}</em> : null}
                 </b>
               </article>
             ))}
@@ -378,8 +381,8 @@ export function EpcProposalView({
           <p className="gq-hint">
             {isKits
               ? "Inversión del kit completo. El desglose por ítem es interno de Genera Solutions SAS."
-              : isServicios
-                ? "Cotización de servicios Genera Solutions SAS. Los equipos del inventario, si aparecen, se facturan junto con el alcance descrito."
+              : p.kind === "servicios"
+                ? "El valor de cada ítem es interno. Aquí solo se ve el subtotal, el IVA y el total con IVA."
                 : isEquipos
                   ? "Suministro de equipos. No incluye instalación, ingeniería, visita técnica ni obra civil."
                   : "Inversión llave en mano. El desglose de costos unitarios es interno de Genera Solutions SAS."}
@@ -403,7 +406,7 @@ export function EpcProposalView({
             ) : null}
           </div>
           <div className="gq-total">
-            <span>Valor total</span>
+            <span>{clientTotalLabel}</span>
             <strong>{cop.format(p.totalCOP)}</strong>
           </div>
           <div className="gq-pay">

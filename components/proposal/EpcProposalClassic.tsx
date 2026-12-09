@@ -103,6 +103,9 @@ export function EpcProposalClassic({
   const showLinePrices = p.commercialLines.some(
     (line) => line.saleTotalCOP != null
   );
+  const showItemPrices = showLinePrices && !isKits && p.kind !== "servicios";
+  const clientTotalLabel =
+    p.kind === "servicios" ? "Total con IVA" : "Valor total";
 
   return (
     <div className={`proposal-print bg-[#070b16] text-[#e8eef8] ${embedded ? "" : "min-h-screen"}`}>
@@ -355,7 +358,7 @@ export function EpcProposalClassic({
                   <th className="px-4 py-2 font-medium">#</th>
                   <th className="px-4 py-2 font-medium">Descripción</th>
                   <th className="px-4 py-2 text-right font-medium">Cant.</th>
-                  {showLinePrices && !isKits ? (
+                  {showItemPrices ? (
                     <>
                       <th className="px-4 py-2 text-right font-medium">Precio</th>
                       <th className="px-4 py-2 text-right font-medium">Total</th>
@@ -372,7 +375,7 @@ export function EpcProposalClassic({
                       <p className="text-xs leading-5 text-[#8aa0c2]">{line.description}</p>
                     </td>
                     <td className="px-4 py-3 text-right text-white">{line.qty}</td>
-                    {showLinePrices && !isKits ? (
+                    {showItemPrices ? (
                       <>
                         <td className="px-4 py-3 text-right text-white">
                           {cop.format(line.saleUnitCOP ?? 0)}
@@ -392,12 +395,12 @@ export function EpcProposalClassic({
                 k={p.ivaCOP > 0 ? "IVA (19%)" : "IVA"}
                 v={p.ivaCOP > 0 ? cop.format(p.ivaCOP) : "No aplicado"}
               />
-              <Row k="Valor total" v={cop.format(p.totalCOP)} strong />
+              <Row k={clientTotalLabel} v={cop.format(p.totalCOP)} strong />
               <p className="pt-1 text-xs text-[#6b7c99]">
                 {isKits
                   ? "Inversión del kit completo. El desglose por ítem es interno de Genera Solutions SAS."
-                  : isServicios
-                    ? "Cotización de servicios Genera Solutions SAS."
+                  : p.kind === "servicios"
+                    ? "El valor de cada ítem es interno. Aquí solo se ve el subtotal, el IVA y el total con IVA."
                     : isEquipos
                       ? "Suministro de equipos. No incluye instalación, ingeniería, visita técnica ni obra civil."
                       : "Inversión llave en mano. El desglose de costos unitarios es interno de Genera Solutions SAS."}

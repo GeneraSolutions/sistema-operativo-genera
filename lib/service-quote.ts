@@ -188,8 +188,6 @@ export function buildServiceProposal(input: {
       .join(" · "),
     qty: line.qty,
     unit: line.unit,
-    saleUnitCOP: line.saleUnitCOP,
-    saleTotalCOP: line.saleTotalCOP,
   }));
 
   const payment = buildPaymentSchedule({

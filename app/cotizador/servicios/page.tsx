@@ -1030,6 +1030,44 @@ function CotizadorServiciosInner() {
               })}
             </div>
 
+            {!aliado ? (
+              <div className="mt-4 grid gap-2 rounded-2xl border border-[#1f6b45]/30 bg-[#e8f6ee] px-3 py-3 text-sm sm:grid-cols-3">
+                <p>
+                  <span className="block text-[11px] font-semibold tracking-wide text-[#4d5c55] uppercase">
+                    Costo sin margen
+                  </span>
+                  <span className="font-semibold text-[#12241c]">
+                    {cop.format(totals.costCOP)}
+                  </span>
+                </p>
+                <p>
+                  <span className="block text-[11px] font-semibold tracking-wide text-[#4d5c55] uppercase">
+                    Ganancia neta
+                  </span>
+                  <span className="font-semibold text-[#1f6b45]">
+                    {cop.format(totals.pl.netProfitCOP)}
+                  </span>
+                  <span className="mt-1 block text-[11px] text-[#4d5c55]">
+                    {totals.pl.netMarginPercent.toLocaleString("es-CO", {
+                      maximumFractionDigits: 1,
+                    })}
+                    % sobre la venta · bruta{" "}
+                    {cop.format(totals.subtotalCOP - totals.costCOP)}
+                  </span>
+                </p>
+                <p>
+                  <span className="block text-[11px] font-semibold tracking-wide text-[#4d5c55] uppercase">
+                    Total con IVA
+                  </span>
+                  <span className="font-semibold text-[#12241c]">
+                    {cop.format(totals.totalCOP)}
+                  </span>
+                  <span className="mt-1 block text-[11px] text-[#4d5c55]">
+                    IVA {cop.format(totals.ivaCOP)}
+                  </span>
+                </p>
+              </div>
+            ) : null}
             <dl className="os-quote-sum mt-4">
               <div>
                 <dt>Subtotal</dt>
