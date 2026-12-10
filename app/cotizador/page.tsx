@@ -309,6 +309,11 @@ function CotizadorInner() {
   }
   const [addItemId, setAddItemId] = useState("");
   const [addItemQuery, setAddItemQuery] = useState("");
+  const [openEquipKey, setOpenEquipKey] = useState<string | null>(null);
+  const [lineProductKey, setLineProductKey] = useState<string | null>(null);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [addCategory, setAddCategory] = useState<string | null>(null);
+  const addMenuRef = useRef<HTMLDivElement>(null);
   const [toggles, setToggles] = useState<ProposalToggles>(DEFAULT_TOGGLES);
   const [warranties, setWarranties] = useState<SystemWarranties>(() =>
     cloneWarranties()
@@ -1838,6 +1843,33 @@ function CotizadorInner() {
     () => groupInventoryByCategory(activeInventory, customCats, addItemQuery),
     [activeInventory, customCats, addItemQuery]
   );
+  const selectedAddItem = activeInventory.find((item) => item.id === addItemId);
+  const addProductLabel = selectedAddItem
+    ? `${selectedAddItem.brand} · ${selectedAddItem.model || selectedAddItem.name}`
+    : addInventoryGroups.length
+      ? "Seleccionar…"
+      : "Sin coincidencias";
+
+  useEffect(() => {
+    if (!addItemQuery.trim()) return;
+    setAddMenuOpen(true);
+    setAddCategory((current) =>
+      current && addInventoryGroups.some((group) => group.id === current)
+        ? current
+        : (addInventoryGroups[0]?.id ?? null)
+    );
+  }, [addItemQuery, addInventoryGroups]);
+
+  useEffect(() => {
+    if (!addMenuOpen) return;
+    function onPointerDown(event: MouseEvent) {
+      if (!addMenuRef.current?.contains(event.target as Node)) {
+        setAddMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [addMenuOpen]);
 
   function toggleVisitLink(next: boolean) {
     setVisitLinked(next);
@@ -3019,54 +3051,110 @@ function CotizadorInner() {
                       a.brand.localeCompare(b.brand, "es") ||
                       (a.model || a.name).localeCompare(b.model || b.name, "es")
                   );
+                const open = openEquipKey === line.key;
+                const productOpen = lineProductKey === line.key;
+                const title = item
+                  ? `${item.brand} ${item.model || item.name}`.trim()
+                  : "Equipo";
                 return (
                   <div
                     key={line.key}
-                    className="rounded-2xl border border-[#e4dfd4] bg-[#fbfaf6] p-3"
+                    className="overflow-hidden rounded-2xl border border-[#e4dfd4] bg-[#fbfaf6] text-sm"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-semibold tracking-wide text-[#6b6458] uppercase">
-                        {item
-                          ? categoryLabel(item.category, customCats)
-                          : "Equipo"}
-                      </p>
+                    <div className="flex items-center gap-2 px-3 py-2.5">
                       <button
                         type="button"
-                        className="text-xs font-medium text-[#9a3b2f] underline"
-                        onClick={() =>
+                        className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+                        aria-expanded={open}
+                        onClick={() => {
+                          setOpenEquipKey(open ? null : line.key);
+                          if (open) setLineProductKey(null);
+                        }}
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate font-semibold text-[#12241c]">
+                            {title}
+                          </span>
+                          <span className="block truncate text-xs text-[#6d7c74]">
+                            {item
+                              ? categoryLabel(item.category, customCats)
+                              : "Equipo"}{" "}
+                            · {line.qty} {item?.unit || "und"} ·{" "}
+                            {copFmt.format(saleUnit)}
+                          </span>
+                        </span>
+                        <span aria-hidden className="text-[#6d7c74]">
+                          {open ? "▴" : "▾"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="shrink-0 text-xs font-medium text-[#9a3b2f] underline"
+                        onClick={() => {
                           setQuoteLines((rows) =>
                             rows.filter((r) => r.key !== line.key)
-                          )
-                        }
+                          );
+                          setOpenEquipKey((current) =>
+                            current === line.key ? null : current
+                          );
+                        }}
                       >
                         Quitar
                       </button>
                     </div>
-                    <label className="mt-2 block text-sm">
+                    {open ? (
+                    <div className="border-t border-[#e4dfd4] px-3 py-3">
+                    <div className="text-sm">
                       <span className="mb-1 block font-medium">Producto</span>
-                      <select
-                        className="w-full rounded-xl border border-[#d8d2c4] bg-white px-3 py-2"
-                        value={line.itemId}
-                        onChange={(e) => {
-                          const next = inventory.find((i) => i.id === e.target.value);
-                          if (!next) return;
-                          setQuoteLines((rows) => {
-                            const mapped = rows.map((r) =>
-                              r.key === line.key
-                                ? lineFromItem(line.key, next, r.qty)
-                                : r
-                            );
-                            return mapped;
-                          });
-                        }}
+                      <button
+                        type="button"
+                        className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#d8d2c4] bg-white px-3 py-2 text-left"
+                        aria-expanded={productOpen}
+                        onClick={() =>
+                          setLineProductKey(productOpen ? null : line.key)
+                        }
                       >
-                        {options.map((opt) => (
-                          <option key={opt.id} value={opt.id}>
-                            {opt.brand} {opt.model || opt.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                        <span className={item ? "text-[#12241c]" : "text-[#6d7c74]"}>
+                          {item
+                            ? `${item.brand} · ${item.model || item.name}`
+                            : "Seleccionar…"}
+                        </span>
+                        <span aria-hidden className="text-[#6d7c74]">
+                          {productOpen ? "▴" : "▾"}
+                        </span>
+                      </button>
+                      {productOpen ? (
+                        <ul className="mt-1 max-h-56 space-y-1 overflow-y-auto rounded-xl border border-[#e6e0d4] bg-white px-2 py-2">
+                          {options.map((opt) => {
+                            const selected = opt.id === line.itemId;
+                            return (
+                              <li key={opt.id}>
+                                <button
+                                  type="button"
+                                  className={`w-full rounded-lg px-3 py-2 text-left text-sm ${
+                                    selected
+                                      ? "bg-[#0f3d2e] font-medium text-white"
+                                      : "text-[#12241c] hover:bg-[#f7f4ee]"
+                                  }`}
+                                  onClick={() => {
+                                    setQuoteLines((rows) =>
+                                      rows.map((r) =>
+                                        r.key === line.key
+                                          ? lineFromItem(line.key, opt, r.qty)
+                                          : r
+                                      )
+                                    );
+                                    setLineProductKey(null);
+                                  }}
+                                >
+                                  {opt.brand} · {opt.model || opt.name}
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : null}
+                    </div>
                     <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
                       <label className="block text-sm">
                         <span className="mb-1 block font-medium">
@@ -3227,6 +3315,8 @@ function CotizadorInner() {
                         IVA 19%
                       </label>
                     </div>
+                    </div>
+                    ) : null}
                   </div>
                 );
               })}
@@ -3268,43 +3358,100 @@ function CotizadorInner() {
                     placeholder="Marca, modelo o tipo…"
                   />
                 </label>
-                <label className="min-w-[220px] flex-[2] text-sm">
-                  <span className="mb-1 block font-medium">Agregar del inventario</span>
-                  <select
-                    className="w-full rounded-xl border border-[#d8d2c4] bg-white px-3 py-2"
-                    value={addItemId}
-                    onChange={(e) => setAddItemId(e.target.value)}
+                <div
+                  ref={addMenuRef}
+                  className="relative min-w-[220px] flex-[2] text-sm"
+                >
+                  <span className="mb-1 block font-medium">Producto</span>
+                  <button
+                    type="button"
+                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#d8d2c4] bg-white px-3 py-2 text-left"
+                    aria-expanded={addMenuOpen}
+                    aria-haspopup="listbox"
+                    onClick={() => setAddMenuOpen((open) => !open)}
                   >
-                    <option value="">
-                      {addInventoryGroups.length
-                        ? "Seleccionar producto…"
-                        : "Sin coincidencias"}
-                    </option>
-                    {addInventoryGroups.map((group) => (
-                      <optgroup
-                        key={group.id}
-                        label={`${group.label} (${group.items.length})`}
-                      >
-                        {group.items.map((opt) => (
-                          <option key={opt.id} value={opt.id}>
-                            {opt.brand} · {opt.model || opt.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                </label>
+                    <span className={selectedAddItem ? "text-[#12241c]" : "text-[#6d7c74]"}>
+                      {addProductLabel}
+                    </span>
+                    <span aria-hidden className="text-[#6d7c74]">
+                      {addMenuOpen ? "▴" : "▾"}
+                    </span>
+                  </button>
+                  {addMenuOpen ? (
+                    <div className="absolute z-30 mt-1 max-h-80 w-full overflow-y-auto rounded-xl border border-[#e6e0d4] bg-white shadow-lg">
+                      {addInventoryGroups.length === 0 ? (
+                        <p className="px-3 py-3 text-sm text-[#6d7c74]">
+                          Sin coincidencias
+                        </p>
+                      ) : (
+                        addInventoryGroups.map((group) => {
+                          const open = addCategory === group.id;
+                          return (
+                            <div
+                              key={group.id}
+                              className="border-b border-[#eee8dc] last:border-b-0"
+                            >
+                              <button
+                                type="button"
+                                className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm font-semibold text-[#12241c] hover:bg-[#f7f4ee]"
+                                aria-expanded={open}
+                                onClick={() =>
+                                  setAddCategory(open ? null : group.id)
+                                }
+                              >
+                                <span>{group.label}</span>
+                                <span className="flex items-center gap-2 text-xs font-medium text-[#6d7c74]">
+                                  {group.items.length}
+                                  <span aria-hidden>{open ? "▴" : "▾"}</span>
+                                </span>
+                              </button>
+                              {open ? (
+                                <ul className="max-h-56 space-y-1 overflow-y-auto border-t border-[#eee8dc] bg-[#fbfaf6] px-2 py-2">
+                                  {group.items.map((opt) => {
+                                    const selected = addItemId === opt.id;
+                                    return (
+                                      <li key={opt.id}>
+                                        <button
+                                          type="button"
+                                          className={`w-full rounded-lg px-3 py-2 text-left text-sm ${
+                                            selected
+                                              ? "bg-[#0f3d2e] font-medium text-white"
+                                              : "text-[#12241c] hover:bg-white"
+                                          }`}
+                                          onClick={() => {
+                                            setAddItemId(opt.id);
+                                            setAddMenuOpen(false);
+                                          }}
+                                        >
+                                          {opt.brand} · {opt.model || opt.name}
+                                        </button>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              ) : null}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  ) : null}
+                </div>
                 <button
                   type="button"
-                  className="rounded-xl bg-[#0f3d2e] px-4 py-2 text-sm font-semibold text-white"
+                  className="rounded-xl bg-[#0f3d2e] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                  disabled={!addItemId}
                   onClick={() => {
                     const item = inventory.find((i) => i.id === addItemId);
                     if (!item) return;
+                    const key = `extra-${item.id}-${Date.now()}`;
                     setQuoteLines((rows) => [
                       ...rows,
-                      lineFromItem(`extra-${item.id}-${Date.now()}`, item, 1),
+                      lineFromItem(key, item, 1),
                     ]);
+                    setOpenEquipKey(key);
                     setAddItemId("");
+                    setAddMenuOpen(false);
                   }}
                 >
                   Agregar producto
