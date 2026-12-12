@@ -29,6 +29,8 @@ export interface SavedQuote {
   serviceDescription?: string;
   /** Tamaño escrito del kit, por ejemplo «2,5 kW» o «8 kW». */
   kitSizeLabel?: string;
+  /** Equipos de un hogar que el kit puede alimentar. */
+  kitLoads?: { id: string; label: string; qty: number; watts: number; peakWatts?: number }[];
   clientName: string;
   clientCity: string;
   clientEmail?: string;
@@ -271,6 +273,7 @@ function pickRicher(newer: SavedQuote, older: SavedQuote): SavedQuote {
     engAddons: newer.engAddons?.length ? newer.engAddons : older.engAddons,
     warranties: newer.warranties?.items?.length ? newer.warranties : older.warranties,
     particularTerms: newer.particularTerms ?? older.particularTerms,
+    kitLoads: newer.kitLoads?.length ? newer.kitLoads : older.kitLoads,
     bonusIds: newer.bonusIds ?? older.bonusIds,
   };
 }

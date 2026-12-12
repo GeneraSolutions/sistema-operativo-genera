@@ -5769,6 +5769,149 @@ html[data-look="operativo"] .os-login-card {
   line-height: 1.35;
 }
 
+.gq-feed {
+  margin-top: 1.5rem;
+  padding-top: 1.15rem;
+  border-top: 1px solid rgba(122, 208, 164, 0.28);
+}
+
+.gq-feed > p {
+  margin: 0;
+  color: #d4b46a;
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.gq-feed ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.7rem;
+  margin: 0.85rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gq-feed li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 0.95rem 0.8rem;
+  border: 1px solid rgba(122, 208, 164, 0.28);
+  border-radius: 0.95rem;
+}
+
+.gq-feed .kit-load-icon {
+  display: grid;
+  place-items: center;
+  width: 3.4rem;
+  height: 3.4rem;
+  flex-shrink: 0;
+  color: #7ad0a4;
+  background: rgba(122, 208, 164, 0.1);
+  border-radius: 0.85rem;
+}
+
+.gq-feed .kit-load-icon svg {
+  width: 2.1rem;
+  height: 2.1rem;
+}
+
+.kit-load-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 3.4rem;
+  height: 3.4rem;
+  flex-shrink: 0;
+  color: #7ad0a4;
+  background: rgba(122, 208, 164, 0.1);
+  border-radius: 0.85rem;
+}
+
+.kit-load-icon svg {
+  width: 2.1rem;
+  height: 2.1rem;
+}
+
+.gq-feed b {
+  display: block;
+  color: #f4fbf6;
+  font-size: 1.85rem;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+
+.gq-feed span {
+  display: block;
+  margin-top: 0.3rem;
+  color: #d7eee4;
+  font-size: 0.92rem;
+}
+
+.gq-feed em {
+  display: block;
+  margin-top: 0.85rem;
+  color: #8aa497;
+  font-size: 0.82rem;
+  font-style: normal;
+  line-height: 1.45;
+}
+
+.gq-stack .gq-home {
+  margin-top: 1.35rem;
+}
+
+.gq-stack .gq-home > p {
+  margin: 0;
+  color: #d4b46a;
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.gq-stack .gq-home ul {
+  display: grid;
+  gap: 0;
+  margin: 0.45rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gq-stack .gq-home li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  grid-template-columns: none;
+  padding: 0.45rem 0;
+  border-top: 1px solid rgba(122, 208, 164, 0.2);
+}
+
+.gq-stack .gq-home li span {
+  color: #d7eee4;
+  font-size: 0.92rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.gq-stack .gq-home li b {
+  color: #f4fbf6;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.gq-stack .gq-home em {
+  display: block;
+  margin-top: 0.7rem;
+  color: #8aa497;
+  font-size: 0.78rem;
+  font-style: normal;
+  line-height: 1.45;
+}
+
 .gq-stack ul {
   display: grid;
   gap: 0.55rem;

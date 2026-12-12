@@ -1,6 +1,8 @@
 "use client";
 
 import { BrandLogo } from "@/components/BrandLogo";
+import { KitLoadIcon } from "@/components/proposal/KitLoadIcon";
+import { resolveKitOffer } from "@/lib/kit-loads";
 import { MonthlyEnergyChart } from "@/components/proposal/MonthlyEnergyChart";
 import { formatClientDocument } from "@/lib/client-party";
 import { GENERA_LEGAL } from "@/lib/company-legal";
@@ -92,6 +94,7 @@ export function EpcProposalClassic({
   const clientDocs = resolveClientDeliverables(p.toggles);
   const isEquipos = p.kind === "equipos";
   const isKits = p.kind === "kits";
+  const kitOffer = isKits ? resolveKitOffer(p) : null;
   const isServicios = p.kind === "servicios" || isKits;
   const isSimpleOffer = isEquipos || isServicios;
   // isSimpleOffer: equipos o servicios (sin planta kWp)
@@ -327,9 +330,40 @@ export function EpcProposalClassic({
         </>
         ) : null}
 
+        {kitOffer ? (
+          <section className="mt-10">
+            <SectionHead
+              n={1}
+              title="Este kit alimenta"
+              subtitle="Equipos de un hogar encendidos a la vez"
+            />
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {kitOffer.loads.map((load) => (
+                <article
+                  key={load.id}
+                  className="flex items-center gap-3 rounded-2xl border border-[#1e2d4a] bg-[#10182c] px-4 py-4"
+                >
+                  <KitLoadIcon
+                    id={load.id}
+                    label={load.label}
+                    className="text-[#7ad0a4]"
+                  />
+                  <div>
+                    <p className="text-3xl font-semibold text-white">{load.qty}</p>
+                    <p className="mt-1 text-sm text-[#c5d4ea]">{load.label}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+            {kitOffer.note ? (
+              <p className="mt-3 text-sm leading-6 text-[#8aa0c2]">{kitOffer.note}</p>
+            ) : null}
+          </section>
+        ) : null}
+
         <section className="mt-12">
           <SectionHead
-            n={isSimpleOffer ? 1 : 2}
+            n={isSimpleOffer ? (kitOffer ? 2 : 1) : 2}
             title={isKits ? "La inversión" : isServicios ? "Ítems cotizados" : isSimpleOffer ? "Equipos cotizados" : "Equipos y servicios"}
             subtitle={
               isKits

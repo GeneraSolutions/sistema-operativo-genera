@@ -4,6 +4,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { formatDocDate } from "@/components/informes/DocSheet";
 import { EpcProposalClassic } from "@/components/proposal/EpcProposalClassic";
+import { KitLoadIcon } from "@/components/proposal/KitLoadIcon";
+import { resolveKitOffer } from "@/lib/kit-loads";
 import { MonthlyEnergyChart } from "@/components/proposal/MonthlyEnergyChart";
 import { formatClientDocument } from "@/lib/client-party";
 import { GENERA_LEGAL } from "@/lib/company-legal";
@@ -68,6 +70,7 @@ export function EpcProposalView({
   const clientDocs = resolveClientDeliverables(p.toggles);
   const isEquipos = p.kind === "equipos";
   const isKits = p.kind === "kits";
+  const kitOffer = isKits ? resolveKitOffer(p) : null;
   const isServicios = p.kind === "servicios" || isKits;
   const isSimpleOffer = isEquipos || isServicios;
   const nitLabel = formatClientDocument(
@@ -305,6 +308,23 @@ export function EpcProposalView({
               </div>
             )}
           </div>
+          {kitOffer ? (
+            <div className="gq-feed">
+              <p>Este kit alimenta</p>
+              <ul>
+                {kitOffer.loads.map((load) => (
+                  <li key={load.id}>
+                    <KitLoadIcon id={load.id} label={load.label} />
+                    <div>
+                      <b>{load.qty}</b>
+                      <span>{load.label}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {kitOffer.note ? <em>{kitOffer.note}</em> : null}
+            </div>
+          ) : null}
         </section>
 
         {!isSimpleOffer ? (

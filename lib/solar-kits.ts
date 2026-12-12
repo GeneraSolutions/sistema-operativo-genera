@@ -1,3 +1,4 @@
+import { suggestHouseholdLoads, kitSupplyPower, type KitHouseholdLoad } from "@/lib/kit-loads";
 import type { QuoteLineInput } from "@/lib/quote-engine";
 import type { InventoryItem } from "@/types/inventory";
 import type { CommercialLine } from "@/types/proposal";
@@ -28,6 +29,8 @@ export interface SolarKit {
   summary: string;
   notes: string[];
   lines: SolarKitLine[];
+  /** Equipos de un hogar que este kit puede tener encendidos. */
+  householdLoads?: KitHouseholdLoad[];
 }
 
 export const KIT_SIZES: { label: string; kwp: number }[] = [
@@ -195,31 +198,39 @@ export function emptySolarKit(): SolarKit {
   };
 }
 
-function fillKitText(kit: SolarKit): SolarKit {
+function fillKitText(kit: SolarKit, inventory: InventoryItem[]): SolarKit {
   const sizeLabel =
     kit.sizeLabel?.trim() ||
     (kit.id === "kit-solar-3" ? "3 kW" : kit.id === "kit-solar-5" ? "5 kW" : kit.kwp ? `${kit.kwp} kW` : "");
+  const power = kitSupplyPower(kit.lines, inventory);
   return {
     ...kit,
     sizeLabel,
     investmentText: kit.investmentText?.trim() ? kit.investmentText : kitInvestmentText(sizeLabel),
+    householdLoads: Array.isArray(kit.householdLoads)
+      ? kit.householdLoads
+      : suggestHouseholdLoads(power.inverterKw, power.batteryKwh),
   };
 }
 
 export function loadSolarKits(inventory: InventoryItem[]): SolarKit[] {
-  if (typeof window === "undefined") return buildSeedKits(inventory);
+  if (typeof window === "undefined") {
+    return buildSeedKits(inventory).map((kit) => fillKitText(kit, inventory));
+  }
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) {
-      const seed = buildSeedKits(inventory);
+      const seed = buildSeedKits(inventory).map((kit) => fillKitText(kit, inventory));
       localStorage.setItem(KEY, JSON.stringify(seed));
       return seed;
     }
     const parsed = JSON.parse(raw) as SolarKit[];
-    if (!Array.isArray(parsed) || !parsed.length) return buildSeedKits(inventory);
-    return parsed.map(fillKitText);
+    if (!Array.isArray(parsed) || !parsed.length) {
+      return buildSeedKits(inventory).map((kit) => fillKitText(kit, inventory));
+    }
+    return parsed.map((kit) => fillKitText(kit, inventory));
   } catch {
-    return buildSeedKits(inventory);
+    return buildSeedKits(inventory).map((kit) => fillKitText(kit, inventory));
   }
 }
 

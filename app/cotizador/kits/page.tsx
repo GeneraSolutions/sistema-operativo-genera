@@ -8,6 +8,13 @@ import { KitVoiceOrder } from "@/components/cotizador/KitVoiceOrder";
 import { EpcProposalView } from "@/components/proposal/EpcProposalView";
 import { isAliadoRole } from "@/lib/auth/roles";
 import {
+  householdNote,
+  householdSentence,
+  kitSupplyPower,
+  suggestHouseholdLoads,
+  type KitHouseholdLoad,
+} from "@/lib/kit-loads";
+import {
   categoryLabel,
   groupInventoryByCategory,
   loadCustomCategories,
@@ -93,6 +100,7 @@ function KitsInner() {
   const [addQuery, setAddQuery] = useState("");
   const [addItemId, setAddItemId] = useState("");
   const [addQty, setAddQty] = useState(1);
+  const [addLoadLabel, setAddLoadLabel] = useState("");
   const [openLineKey, setOpenLineKey] = useState<string | null>(null);
   const [clientName, setClientName] = useState("");
   const [clientCity, setClientCity] = useState("");
@@ -130,7 +138,7 @@ function KitsInner() {
     if (urlQuote) {
       const quote = loadSavedQuotes().find((row) => row.id === urlQuote && row.kind === "kits");
       if (quote?.quoteLines?.length) {
-        const opened = kitFromQuote(quote);
+        const opened = kitFromQuote(quote, items);
         setDraft(opened);
         setActiveId(opened.id);
         setQuoteId(quote.id);
@@ -147,7 +155,7 @@ function KitsInner() {
     setQuoteId("");
     setClientName("");
     setClientCity("");
-    const fromLastQuote = kitFromLatestMaterials(mergeQuotes(loadSavedQuotes(), []));
+    const fromLastQuote = kitFromLatestMaterials(mergeQuotes(loadSavedQuotes(), []), items);
     const opening = fromLastQuote ?? (stored[0] ? structuredClone(stored[0]) : null);
     setDraft(opening);
     setActiveId(opening?.id ?? null);
@@ -209,6 +217,8 @@ function KitsInner() {
       serviceDescription: draft.investmentText?.trim() || kitInvestmentText(draft.sizeLabel || ""),
       warranties,
     });
+    const supply = kitSupplyPower(draft.lines, inventory);
+    const householdLoads = draft.householdLoads ?? [];
     return {
       ...built,
       kind: "kits" as const,
@@ -216,8 +226,12 @@ function KitsInner() {
       systemKwp: draft.kwp,
       mountLabel: draft.sizeLabel?.trim() || (draft.kwp ? `${draft.kwp} kW` : "Kit solar"),
       commercialLines: kitCommercialLines(totals.lines),
+      kitLoads: householdLoads
+        .filter((row) => row.qty > 0 && row.label.trim())
+        .map((row) => ({ id: row.id, label: row.label.trim(), qty: row.qty })),
+      kitLoadNote: householdNote(supply.inverterKw, supply.batteryKwh, householdLoads),
     };
-  }, [draft, quoteLines.length, quoteId, clientName, clientCity, totals, warranties]);
+  }, [draft, quoteLines.length, quoteId, clientName, clientCity, totals, warranties, inventory]);
 
   function choose(kit: SolarKit) {
     setActiveId(kit.id);
@@ -382,6 +396,7 @@ function KitsInner() {
       savedAt: new Date().toISOString(),
       serviceDescription: proposal.serviceDescription,
       kitSizeLabel: draft.sizeLabel,
+      kitLoads: draft.householdLoads,
       clientName: clientName || "Cliente",
       clientCity: clientCity || "Colombia",
       systemKwp: draft.kwp,
@@ -532,6 +547,11 @@ function KitsInner() {
             </p>
             <h2 className="mt-1 text-lg font-semibold">{kit.name}</h2>
             <p className="mt-1 text-sm text-[#4d5c55]">{kit.summary}</p>
+            {householdSentence(kit.householdLoads ?? []) ? (
+              <p className="mt-2 text-sm text-[#1f6b45]">
+                Alimenta {householdSentence(kit.householdLoads ?? [])}.
+              </p>
+            ) : null}
           </button>
         ))}
       </div>
@@ -615,6 +635,14 @@ function KitsInner() {
               </p>
             ) : null}
           </section>
+
+          <HouseholdLoads
+            draft={draft}
+            inventory={inventory}
+            addLoadLabel={addLoadLabel}
+            onAddLoadLabel={setAddLoadLabel}
+            onChange={(householdLoads) => setDraft({ ...draft, householdLoads })}
+          />
 
           <section className="rounded-2xl border border-[#ddd6c8] bg-white p-5">
             <h2 className="font-semibold">Equipos del inventario</h2>
@@ -1024,7 +1052,18 @@ function insertBeforeCommercial(lines: SolarKitLine[], line: SolarKitLine): Sola
   return [...lines.slice(0, index), line, ...lines.slice(index)];
 }
 
-function kitFromQuote(quote: SavedQuote): SolarKit {
+function kitFromQuote(quote: SavedQuote, inventory: InventoryItem[]): SolarKit {
+  const lines = (quote.quoteLines ?? []).map((line) => ({
+    key: line.key,
+    itemId: line.itemId,
+    qty: line.qty,
+    label: line.label || "Ítem",
+    marginPercent: line.marginPercent,
+    costUnitCOP: line.costUnitCOP,
+    applyIva: line.applyIva,
+    clientTotalCOP: line.clientTotalCOP,
+  }));
+  const power = kitSupplyPower(lines, inventory);
   return {
     id: `quote-${quote.id}`,
     name: quote.name || "Kit solar",
@@ -1033,26 +1072,20 @@ function kitFromQuote(quote: SavedQuote): SolarKit {
     investmentText: quote.serviceDescription || "",
     summary: quote.clientName ? `Cotización de ${quote.clientName}` : "Cotización guardada",
     notes: [],
-    lines: (quote.quoteLines ?? []).map((line) => ({
-      key: line.key,
-      itemId: line.itemId,
-      qty: line.qty,
-      label: line.label || "Ítem",
-      marginPercent: line.marginPercent,
-      costUnitCOP: line.costUnitCOP,
-      applyIva: line.applyIva,
-      clientTotalCOP: line.clientTotalCOP,
-    })),
+    lines,
+    householdLoads: Array.isArray(quote.kitLoads)
+      ? quote.kitLoads
+      : suggestHouseholdLoads(power.inverterKw, power.batteryKwh),
   };
 }
 
 /** Lista de materiales de la última cotización de kit, sin datos del cliente. */
-function kitFromLatestMaterials(quotes: SavedQuote[]): SolarKit | null {
+function kitFromLatestMaterials(quotes: SavedQuote[], inventory: InventoryItem[]): SolarKit | null {
   const latest = quotes.find((quote) => quote.kind === "kits" && quote.quoteLines?.length);
   if (!latest) return null;
   const size =
     latest.kitSizeLabel || (latest.systemKwp ? `${latest.systemKwp} kW` : "");
-  const materials = kitFromQuote(latest);
+  const materials = kitFromQuote(latest, inventory);
   return {
     ...materials,
     id: `kit-${crypto.randomUUID().slice(0, 8)}`,
@@ -1062,6 +1095,120 @@ function kitFromLatestMaterials(quotes: SavedQuote[]): SolarKit | null {
     summary: "Lista de la última cotización guardada.",
     notes: [],
   };
+}
+
+function HouseholdLoads({
+  draft,
+  inventory,
+  addLoadLabel,
+  onAddLoadLabel,
+  onChange,
+}: {
+  draft: SolarKit;
+  inventory: InventoryItem[];
+  addLoadLabel: string;
+  onAddLoadLabel: (value: string) => void;
+  onChange: (loads: KitHouseholdLoad[]) => void;
+}) {
+  const loads = draft.householdLoads ?? [];
+  const supply = kitSupplyPower(draft.lines, inventory);
+  const power =
+    supply.inverterKw > 0 || supply.batteryKwh > 0
+      ? [
+          supply.inverterKw > 0 ? `${supply.inverterKw.toLocaleString("es-CO")} kW de inversor` : "",
+          supply.batteryKwh > 0 ? `${supply.batteryKwh.toLocaleString("es-CO")} kW de batería` : "",
+        ]
+          .filter(Boolean)
+          .join(" y ")
+      : "";
+
+  function patch(id: string, next: Partial<KitHouseholdLoad>) {
+    onChange(loads.map((row) => (row.id === id ? { ...row, ...next } : row)));
+  }
+
+  return (
+    <section className="rounded-2xl border border-[#ddd6c8] bg-white p-5">
+      <h2 className="font-semibold">Qué puede alimentar</h2>
+      <p className="mt-1 text-sm text-[#4d5c55]">
+        {power
+          ? `Con ${power}, estos son los equipos de un hogar que el kit puede tener encendidos.`
+          : "Agregue el inversor y la batería del kit para calcular los equipos de un hogar."}{" "}
+        Puede cambiar las cantidades. En la cotización del cliente sale esta lista, sin precios.
+      </p>
+      <div className="mt-3 space-y-2">
+        {loads.map((row) => (
+          <div key={row.id} className="flex items-center gap-2">
+            <input
+              className={field}
+              value={row.label}
+              onChange={(event) => patch(row.id, { label: event.target.value })}
+            />
+            <input
+              type="number"
+              min={0}
+              className={`${field} w-24 shrink-0`}
+              value={row.qty}
+              onChange={(event) =>
+                patch(row.id, { qty: Math.max(0, Number(event.target.value) || 0) })
+              }
+            />
+            <button
+              type="button"
+              className="shrink-0 text-xs font-medium text-[#9a3b2f] underline"
+              onClick={() => onChange(loads.filter((item) => item.id !== row.id))}
+            >
+              Quitar
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        <label className="min-w-[180px] flex-1 text-sm">
+          Otro equipo
+          <input
+            className={`${field} mt-1`}
+            value={addLoadLabel}
+            placeholder="Televisor, ventilador…"
+            onChange={(event) => onAddLoadLabel(event.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          className="rounded-xl border border-[#0f3d2e] px-3 py-2.5 text-sm font-semibold text-[#0f3d2e] disabled:opacity-50"
+          disabled={!addLoadLabel.trim()}
+          onClick={() => {
+            const label = addLoadLabel.trim();
+            if (!label) return;
+            onChange([
+              ...loads,
+              {
+                id: `home-${crypto.randomUUID().slice(0, 8)}`,
+                label,
+                qty: 1,
+                watts: 50,
+                peakWatts: 80,
+              },
+            ]);
+            onAddLoadLabel("");
+          }}
+        >
+          Agregar
+        </button>
+        <button
+          type="button"
+          className="rounded-xl bg-[#0f3d2e] px-3 py-2.5 text-sm font-semibold text-white"
+          onClick={() =>
+            onChange(suggestHouseholdLoads(supply.inverterKw, supply.batteryKwh))
+          }
+        >
+          Calcular con inversor y batería
+        </button>
+      </div>
+      <p className="mt-3 text-sm leading-6 text-[#4d5c55]">
+        {householdNote(supply.inverterKw, supply.batteryKwh, loads)}
+      </p>
+    </section>
+  );
 }
 
 function KitLineRow({

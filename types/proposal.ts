@@ -145,6 +145,9 @@ export interface EpcProposal {
   batteryLabel: string;
   includeBattery: boolean;
   mountLabel: string;
+  /** Equipos de hogar que un kit puede alimentar. Solo cotizaciones de kits. */
+  kitLoads?: { id: string; label: string; qty: number }[];
+  kitLoadNote?: string;
   roofType: string;
   annualGenerationKWh: number;
   peakSunHours?: number;
