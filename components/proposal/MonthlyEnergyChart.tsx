@@ -53,6 +53,8 @@ const chartInk = {
   },
 } as const;
 
+const kwh = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
+
 export function MonthlyEnergyChart({
   data,
   tone = "paper",
@@ -64,7 +66,7 @@ export function MonthlyEnergyChart({
   const [hover, setHover] = useState<number | null>(null);
   const width = 920;
   const height = 280;
-  const pad = { l: 52, r: 52, t: 24, b: 40 };
+  const pad = { l: 58, r: 16, t: 16, b: 36 };
   const innerW = width - pad.l - pad.r;
   const innerH = height - pad.t - pad.b;
   const points = data.map((d) => ({
@@ -72,84 +74,91 @@ export function MonthlyEnergyChart({
     generationKWh: Math.max(0, d.generationKWh || 0),
     consumptionKWh: Math.max(0, d.consumptionKWh || 0),
   }));
-  const maxGen = niceMax(Math.max(1, ...points.map((d) => d.generationKWh)));
-  const maxCons = niceMax(Math.max(1, ...points.map((d) => d.consumptionKWh)));
+  const max = niceMax(
+    Math.max(
+      1,
+      ...points.flatMap((d) => [d.generationKWh, d.consumptionKWh])
+    )
+  );
   const x = (i: number) =>
     pad.l + (i / Math.max(points.length - 1, 1)) * innerW;
-  const yGen = (v: number) => pad.t + innerH - (v / maxGen) * innerH;
-  const yCons = (v: number) => pad.t + innerH - (v / maxCons) * innerH;
-
+  const y = (v: number) => pad.t + innerH - (v / max) * innerH;
+  const base = pad.t + innerH;
   const genPath = points
-    .map((d, i) => `${i === 0 ? "M" : "L"} ${x(i)} ${yGen(d.generationKWh)}`)
+    .map((d, i) => `${i === 0 ? "M" : "L"} ${x(i)} ${y(d.generationKWh)}`)
     .join(" ");
-  const areaPath = `${genPath} L ${x(points.length - 1)} ${yGen(0)} L ${x(0)} ${yGen(0)} Z`;
+  const areaPath = `${genPath} L ${x(points.length - 1)} ${base} L ${x(0)} ${base} Z`;
   const consPath = points
-    .map((d, i) => `${i === 0 ? "M" : "L"} ${x(i)} ${yCons(d.consumptionKWh)}`)
+    .map((d, i) => `${i === 0 ? "M" : "L"} ${x(i)} ${y(d.consumptionKWh)}`)
     .join(" ");
-
-  const genTicks = [0, 0.5, 1].map((t) => Math.round(maxGen * t));
-  const consTicks = [0, 0.5, 1].map((t) => Math.round(maxCons * t));
+  const ticks = [0, 0.5, 1].map((t) => Math.round(max * t));
   const active = hover != null ? points[hover] : null;
+  const yearGen = points.reduce((sum, d) => sum + d.generationKWh, 0);
+  const yearCons = points.reduce((sum, d) => sum + d.consumptionKWh, 0);
+  const ratio = yearCons > 0 ? yearGen / yearCons : 0;
+  const compare =
+    yearCons <= 0
+      ? ""
+      : ratio >= 1
+        ? ` · ${ratio.toLocaleString("es-CO", { maximumFractionDigits: 1 })} veces el consumo`
+        : ` · cubre el ${Math.round(ratio * 100)}% del consumo`;
 
   return (
-    <div className="w-full min-w-0 overflow-x-auto">
+    <div className="w-full min-w-0">
       <svg
         viewBox={`0 0 ${width} ${height}`}
         className="h-auto w-full"
+        role="img"
+        aria-label="Generación solar y consumo del cliente, en la misma escala de kWh por mes"
         onMouseLeave={() => setHover(null)}
       >
-        {genTicks.map((t) => (
-          <g key={`g-${t}`}>
+        {ticks.map((t) => (
+          <g key={t}>
             <line
               x1={pad.l}
               x2={width - pad.r}
-              y1={yGen(t)}
-              y2={yGen(t)}
+              y1={y(t)}
+              y2={y(t)}
               stroke={ink.grid}
-              strokeDasharray="3 6"
+              strokeDasharray={t === 0 ? undefined : "3 6"}
             />
-            <text x={8} y={yGen(t) + 4} fill={ink.gen} fontSize="11">
-              {t.toLocaleString("es-CO")}
+            <text x={8} y={y(t) + 4} fill={ink.month} fontSize="11">
+              {kwh.format(t)}
             </text>
           </g>
         ))}
-        {consTicks.map((t) => (
-          <text
-            key={`c-${t}`}
-            x={width - 8}
-            y={yCons(t) + 4}
-            textAnchor="end"
-            fill={ink.cons}
-            fontSize="11"
-          >
-            {t.toLocaleString("es-CO")}
-          </text>
-        ))}
-        <path d={areaPath} fill="url(#genFill)" opacity="0.35" />
-        <path d={genPath} fill="none" stroke={ink.gen} strokeWidth="2.8" />
+        <path d={areaPath} fill={`url(#genFill-${tone})`} />
+        <path
+          d={genPath}
+          fill="none"
+          stroke={ink.gen}
+          strokeWidth="2.8"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
         <path
           d={consPath}
           fill="none"
           stroke={ink.cons}
           strokeWidth="2.6"
-          strokeLinecap="round"
           strokeLinejoin="round"
+          strokeLinecap="round"
         />
         {points.map((d, i) => (
           <g key={d.month}>
-            <circle cx={x(i)} cy={yGen(d.generationKWh)} r="3.2" fill={ink.gen} />
-            <circle cx={x(i)} cy={yCons(d.consumptionKWh)} r="3.2" fill={ink.cons} />
+            <circle cx={x(i)} cy={y(d.generationKWh)} r="3.4" fill={ink.gen} />
+            <circle cx={x(i)} cy={y(d.consumptionKWh)} r="3.4" fill={ink.cons} />
             <rect
               x={x(i) - innerW / points.length / 2}
               y={pad.t}
-              width={innerW / points.length}
+              width={innerW / Math.max(points.length, 1)}
               height={innerH}
               fill="transparent"
               onMouseEnter={() => setHover(i)}
             />
             <text
               x={x(i)}
-              y={height - 12}
+              y={height - 10}
               textAnchor="middle"
               fill={ink.month}
               fontSize="11"
@@ -164,22 +173,22 @@ export function MonthlyEnergyChart({
               x1={x(hover)}
               x2={x(hover)}
               y1={pad.t}
-              y2={pad.t + innerH}
+              y2={base}
               stroke={ink.guide}
               strokeDasharray="4 4"
             />
             <rect
-              x={Math.min(x(hover) + 10, width - 220)}
-              y={pad.t + 6}
-              width={200}
+              x={Math.min(x(hover) + 10, width - 210)}
+              y={pad.t + 4}
+              width={190}
               height={58}
               rx="8"
               fill={ink.tip}
               stroke={ink.tipLine}
             />
             <text
-              x={Math.min(x(hover) + 20, width - 210)}
-              y={pad.t + 26}
+              x={Math.min(x(hover) + 20, width - 200)}
+              y={pad.t + 24}
               fill={ink.tipText}
               fontSize="12"
               fontWeight="600"
@@ -187,40 +196,45 @@ export function MonthlyEnergyChart({
               {active.month}
             </text>
             <text
-              x={Math.min(x(hover) + 20, width - 210)}
-              y={pad.t + 42}
+              x={Math.min(x(hover) + 20, width - 200)}
+              y={pad.t + 40}
               fill={ink.gen}
               fontSize="11"
             >
-              Generación {active.generationKWh.toLocaleString("es-CO")} kWh
+              Generación {kwh.format(active.generationKWh)} kWh
             </text>
             <text
-              x={Math.min(x(hover) + 20, width - 210)}
-              y={pad.t + 56}
+              x={Math.min(x(hover) + 20, width - 200)}
+              y={pad.t + 54}
               fill={ink.cons}
               fontSize="11"
             >
-              Consumo {active.consumptionKWh.toLocaleString("es-CO")} kWh
+              Consumo {kwh.format(active.consumptionKWh)} kWh
             </text>
           </g>
         ) : null}
         <defs>
-          <linearGradient id="genFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={ink.gen} stopOpacity="0.4" />
-            <stop offset="100%" stopColor={ink.gen} stopOpacity="0" />
+          <linearGradient id={`genFill-${tone}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={ink.gen} stopOpacity="0.38" />
+            <stop offset="100%" stopColor={ink.gen} stopOpacity="0.04" />
           </linearGradient>
         </defs>
       </svg>
       <div
-        className={`mt-1 flex flex-wrap justify-center gap-x-6 gap-y-1 text-xs ${ink.legend}`}
+        className={`mt-1 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 text-xs ${ink.legend}`}
       >
         <span className="inline-flex items-center gap-2">
-          <i className={`h-0.5 w-6 ${ink.genBar}`} />{" "}
-          Generación solar (eje izq.)
+          <i className={`h-0.5 w-6 ${ink.genBar}`} />
+          Generación solar
         </span>
         <span className="inline-flex items-center gap-2">
-          <i className={`h-0.5 w-6 ${ink.consBar}`} />{" "}
-          Consumo cliente (eje der.)
+          <i className={`h-0.5 w-6 ${ink.consBar}`} />
+          Consumo del cliente
+        </span>
+        <span>
+          Año: {kwh.format(yearGen)} kWh generados · {kwh.format(yearCons)} kWh
+          de consumo
+          {compare}
         </span>
       </div>
     </div>
