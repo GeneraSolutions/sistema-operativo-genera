@@ -7,6 +7,14 @@ import type { SavedQuote } from "@/lib/saved-quotes";
 const KEY = "genera.cotizador.draft.v1";
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
+export type QuoteDraftDesk = "epc" | "servicios" | "equipos";
+
+function draftKey(desk: QuoteDraftDesk = "epc") {
+  if (desk === "servicios") return "genera.cotizador.servicios.draft.v1";
+  if (desk === "equipos") return "genera.cotizador.equipos.draft.v1";
+  return KEY;
+}
+
 export interface QuoteDraft {
   savedAt: string;
   step: number | null;
@@ -31,16 +39,21 @@ function slim(quote: SavedQuote): SavedQuote {
   };
 }
 
-export function saveQuoteDraft(quote: SavedQuote, step: number | null): void {
+export function saveQuoteDraft(
+  quote: SavedQuote,
+  step: number | null,
+  desk: QuoteDraftDesk = "epc"
+): void {
   if (typeof window === "undefined") return;
+  const key = draftKey(desk);
   const draft: QuoteDraft = { savedAt: new Date().toISOString(), step, quote: slim(quote) };
   try {
-    localStorage.setItem(KEY, JSON.stringify(draft));
+    localStorage.setItem(key, JSON.stringify(draft));
   } catch {
     try {
       // Sin cupo: se intenta de nuevo sin imágenes.
       localStorage.setItem(
-        KEY,
+        key,
         JSON.stringify({
           ...draft,
           quote: { ...draft.quote, siteImageDataUrl: undefined, partnerLogoDataUrl: undefined },
@@ -52,10 +65,10 @@ export function saveQuoteDraft(quote: SavedQuote, step: number | null): void {
   }
 }
 
-export function loadQuoteDraft(): QuoteDraft | null {
+export function loadQuoteDraft(desk: QuoteDraftDesk = "epc"): QuoteDraft | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(draftKey(desk));
     if (!raw) return null;
     const draft = JSON.parse(raw) as QuoteDraft;
     if (!draft?.quote?.id) return null;
@@ -66,10 +79,10 @@ export function loadQuoteDraft(): QuoteDraft | null {
   }
 }
 
-export function clearQuoteDraft(): void {
+export function clearQuoteDraft(desk: QuoteDraftDesk = "epc"): void {
   if (typeof window === "undefined") return;
   try {
-    localStorage.removeItem(KEY);
+    localStorage.removeItem(draftKey(desk));
   } catch {
     /* nada */
   }
