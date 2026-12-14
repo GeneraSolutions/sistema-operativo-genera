@@ -7507,3 +7507,266 @@ svg {
     padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
   }
 }
+
+.fin-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  color: #d5e4dc;
+  font-size: 12px;
+}
+
+.fin-summary-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.fin-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.7rem;
+  margin: 0;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.fin-expand,
+.fin-detail-btn {
+  border: 0;
+  background: transparent;
+  color: #d4b46a;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  padding: 0;
+}
+
+.fin-expand {
+  flex: none;
+  border: 1px solid rgba(212, 180, 106, 0.35);
+  border-radius: 999px;
+  padding: 0.2rem 0.55rem;
+}
+
+.fin-block {
+  border: 1px solid #1f4636;
+  border-radius: 0.85rem;
+  padding: 0.7rem 0.75rem 0.8rem;
+  background: #0c241b;
+}
+
+.fin-block h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #f3f7f4;
+}
+
+.fin-muted,
+.fin-explain {
+  margin: 0.25rem 0 0.55rem;
+  color: #8aa398;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.fin-explain {
+  color: #c9d7cf;
+}
+
+.fin-scroll {
+  overflow-x: auto;
+}
+
+.fin-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.fin-table th {
+  padding: 0.28rem 0.35rem;
+  color: #8aa398;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.fin-table td {
+  padding: 0.38rem 0.35rem;
+  border-top: 1px solid #1f4636;
+  vertical-align: top;
+}
+
+.fin-table th:not(:first-child),
+.fin-table td.fin-num,
+.fin-table td:has(.fin-num) {
+  text-align: right;
+}
+
+.fin-num,
+.fin-table td.fin-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.fin-in {
+  color: #8fe0b4;
+}
+
+.fin-cost {
+  color: #f0b56a;
+}
+
+.fin-tax {
+  color: #f0a39a;
+}
+
+.fin-pass {
+  color: #b7c4d4;
+}
+
+.fin-row-in td {
+  background: rgba(62, 168, 112, 0.12);
+}
+
+.fin-row-cost td {
+  background: rgba(214, 146, 62, 0.1);
+}
+
+.fin-row-tax td {
+  background: rgba(214, 96, 86, 0.1);
+}
+
+.fin-total-in td {
+  background: rgba(62, 168, 112, 0.16);
+  color: #b7f0cf;
+  font-weight: 700;
+}
+
+.fin-total-note {
+  display: block;
+  margin-top: 0.1rem;
+  color: #8aa398;
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.fin-detail-row td {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.fin-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 220ms ease;
+}
+
+.fin-fold.is-open {
+  grid-template-rows: 1fr;
+}
+
+.fin-fold > div {
+  overflow: hidden;
+}
+
+.fin-table-detail {
+  margin-top: 0.35rem;
+}
+
+.fin-sub {
+  padding: 0.15rem 0 0.35rem;
+}
+
+.fin-sub-title {
+  margin: 0.2rem 0;
+  font-weight: 700;
+  color: #e8efe9;
+}
+
+.fin-net {
+  margin-top: 0.7rem;
+  border: 1px solid #3dce86;
+  border-radius: 0.85rem;
+  padding: 0.75rem 0.85rem;
+  background: #123528;
+}
+
+.fin-net-kicker {
+  margin: 0;
+  color: #8fe0b4;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.fin-net-value {
+  margin: 0.2rem 0 0.35rem;
+  color: #d8ffe8;
+  font-size: 1.45rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.fin-net-value span {
+  display: block;
+  margin-top: 0.15rem;
+  color: #8fe0b4;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.fin-alert {
+  display: inline-block;
+  margin: 0.15rem 0 0.35rem;
+  border-radius: 999px;
+  padding: 0.12rem 0.5rem;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.fin-alert-low {
+  background: rgba(214, 96, 86, 0.18);
+  color: #f0a39a;
+}
+
+.fin-alert-ok {
+  background: rgba(62, 168, 112, 0.16);
+  color: #8fe0b4;
+}
+
+.fin-alert-warn {
+  background: rgba(214, 146, 62, 0.18);
+  color: #f0b56a;
+}
+
+.fin-pass-card {
+  background: #12202a;
+  border-color: #2a3d4c;
+  color: #c5d0dc;
+}
+
+.fin-pass-card h3 {
+  color: #e4ebf2;
+}
+
+.fin-pass-card .fin-table td {
+  border-top-color: #2a3d4c;
+}
+
+.fin-kpi-cost {
+  color: #b86a1a;
+}
+
+.fin-kpi-in {
+  color: #1f6b45;
+}
+
+.fin-kpi-pass {
+  color: #4d6274;
+}

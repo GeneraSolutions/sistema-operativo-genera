@@ -1036,7 +1036,7 @@ function CotizadorServiciosInner() {
                   <span className="block text-[11px] font-semibold tracking-wide text-[#4d5c55] uppercase">
                     Costo sin margen
                   </span>
-                  <span className="font-semibold text-[#12241c]">
+                  <span className="font-semibold fin-kpi-cost">
                     {cop.format(totals.costCOP)}
                   </span>
                 </p>
@@ -1044,7 +1044,7 @@ function CotizadorServiciosInner() {
                   <span className="block text-[11px] font-semibold tracking-wide text-[#4d5c55] uppercase">
                     Ganancia neta
                   </span>
-                  <span className="font-semibold text-[#1f6b45]">
+                  <span className="font-semibold fin-kpi-in">
                     {cop.format(totals.pl.netProfitCOP)}
                   </span>
                   <span className="mt-1 block text-[11px] text-[#4d5c55]">
@@ -1059,10 +1059,10 @@ function CotizadorServiciosInner() {
                   <span className="block text-[11px] font-semibold tracking-wide text-[#4d5c55] uppercase">
                     Total con IVA
                   </span>
-                  <span className="font-semibold text-[#12241c]">
+                  <span className="font-semibold fin-kpi-pass">
                     {cop.format(totals.totalCOP)}
                   </span>
-                  <span className="mt-1 block text-[11px] text-[#4d5c55]">
+                  <span className="mt-1 block text-[11px] fin-kpi-pass">
                     IVA {cop.format(totals.ivaCOP)}
                   </span>
                 </p>

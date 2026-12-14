@@ -35,6 +35,7 @@ import { ClientIdFields } from "@/components/ClientIdFields";
 import { ClientRutPanel } from "@/components/ClientRutPanel";
 import { EnergyBillPanel } from "@/components/EnergyBillPanel";
 import { ClientQuoteShare } from "@/components/cotizador/ClientQuoteShare";
+import { FinancialSummary } from "@/components/cotizador/FinancialSummary";
 import { RequirementBrief } from "@/components/cotizador/RequirementBrief";
 import { EpcProposalView } from "@/components/proposal/EpcProposalView";
 import { Toggle } from "@/components/Toggle";
@@ -78,7 +79,6 @@ import {
   type QuoteLineInput,
   type QuoteEquipmentSelection,
 } from "@/lib/quote-engine";
-import { IVA_RATE } from "@/lib/pricing";
 import type { EquipmentKit } from "@/lib/kits";
 import {
   QUOTE_SCALES,
@@ -1809,36 +1809,6 @@ function CotizadorInner() {
     })
     .filter(Boolean) as string[];
 
-  const showEngineeringAdj =
-    engineeringSaleCOP > 0 || engineeringCostCOP > 0;
-  const addonIvaCOP = (saleCOP: number) =>
-    chargeIva ? Math.round(saleCOP * IVA_RATE) : 0;
-  const costeoTotals = {
-    cost:
-      quote.lines.reduce((sum, line) => sum + line.costTotalCOP, 0) +
-      (showEngineeringAdj ? engineeringCostCOP : 0) +
-      quote.addons
-        .filter((addon) => addon.enabled)
-        .reduce((sum, addon) => sum + addon.costCOP, 0) +
-      quote.labor.costCOP +
-      quote.transportCostCOP,
-    sale:
-      quote.lines.reduce((sum, line) => sum + line.saleTotalCOP, 0) +
-      (showEngineeringAdj ? engineeringSaleCOP : 0) +
-      quote.addons
-        .filter((addon) => addon.enabled)
-        .reduce((sum, addon) => sum + addon.saleCOP, 0) +
-      quote.labor.saleCOP +
-      quote.transportSaleCOP,
-    iva:
-      quote.lines.reduce((sum, line) => sum + line.ivaTotalCOP, 0) +
-      (showEngineeringAdj ? addonIvaCOP(engineeringSaleCOP) : 0) +
-      quote.addons
-        .filter((addon) => addon.enabled)
-        .reduce((sum, addon) => sum + addonIvaCOP(addon.saleCOP), 0) +
-      quote.labor.ivaCOP +
-      quote.transportIvaCOP,
-  };
   const equiposTotals = quoteLines.reduce(
     (acc, line) => {
       const saleUnit = saleFromCost(line.costUnitCOP, line.marginPercent);
@@ -4038,256 +4008,19 @@ function CotizadorInner() {
             dark
             printHidden
           >
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="text-[#8aa398]">
-                  <tr>
-                    <th className="py-1 pr-2 font-medium">Ítem</th>
-                    <th className="py-1 pr-2 font-medium">Cant.</th>
-                    <th className="py-1 pr-2 font-medium">Costo</th>
-                    <th className="py-1 pr-2 font-medium">%</th>
-                    <th className="py-1 pr-2 font-medium">Venta</th>
-                    <th className="py-1 font-medium">IVA</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {quote.lines.map((line) => (
-                    <tr key={line.key} className="border-t border-[#1f4636]">
-                      <td className="py-1.5 pr-2">{line.label}</td>
-                      <td className="py-1.5 pr-2">
-                        {line.qty} {line.unit}
-                      </td>
-                      <td className="py-1.5 pr-2">{copFmt.format(line.costTotalCOP)}</td>
-                      <td className="py-1.5 pr-2">{line.marginPercent}%</td>
-                      <td className="py-1.5 pr-2">{copFmt.format(line.saleTotalCOP)}</td>
-                      <td className="py-1.5">{copFmt.format(line.ivaTotalCOP)}</td>
-                    </tr>
-                  ))}
-                  {engineeringSaleCOP > 0 || engineeringCostCOP > 0 ? (
-                    <tr className="border-t border-[#1f4636]">
-                      <td className="py-1.5 pr-2">Ajuste ingeniería</td>
-                      <td className="py-1.5 pr-2">1 gl</td>
-                      <td className="py-1.5 pr-2">
-                        {copFmt.format(engineeringCostCOP)}
-                      </td>
-                      <td className="py-1.5 pr-2">
-                        {engineeringSaleCOP
-                          ? numFmt.format(
-                              ((engineeringSaleCOP - engineeringCostCOP) /
-                                engineeringSaleCOP) *
-                                100
-                            )
-                          : 0}
-                        %
-                      </td>
-                      <td className="py-1.5 pr-2">
-                        {copFmt.format(engineeringSaleCOP)}
-                      </td>
-                      <td className="py-1.5">
-                        {copFmt.format(
-                          chargeIva
-                            ? Math.round(engineeringSaleCOP * IVA_RATE)
-                            : 0
-                        )}
-                      </td>
-                    </tr>
-                  ) : null}
-                  {quote.addons
-                    .filter((a) => a.enabled && a.group === "engineering")
-                    .map((a) => (
-                      <tr key={a.id} className="border-t border-[#1f4636]">
-                        <td className="py-1.5 pr-2">{a.label}</td>
-                        <td className="py-1.5 pr-2">1 gl</td>
-                        <td className="py-1.5 pr-2">
-                          {copFmt.format(a.costCOP)}
-                        </td>
-                        <td className="py-1.5 pr-2">
-                          {a.saleCOP
-                            ? numFmt.format(
-                                ((a.saleCOP - a.costCOP) / a.saleCOP) * 100
-                              )
-                            : 0}
-                          %
-                        </td>
-                        <td className="py-1.5 pr-2">
-                          {copFmt.format(a.saleCOP)}
-                        </td>
-                        <td className="py-1.5">
-                          {copFmt.format(
-                            chargeIva ? Math.round(a.saleCOP * IVA_RATE) : 0
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  <tr className="border-t border-[#1f4636]">
-                    <td className="py-1.5 pr-2">Cuadrilla</td>
-                    <td className="py-1.5 pr-2">
-                      {quote.labor.technicians} × {quote.labor.days} d
-                    </td>
-                    <td className="py-1.5 pr-2">
-                      {copFmt.format(quote.labor.costCOP)}
-                    </td>
-                    <td className="py-1.5 pr-2">
-                      {quote.labor.saleCOP
-                        ? numFmt.format(
-                            ((quote.labor.saleCOP - quote.labor.costCOP) /
-                              quote.labor.saleCOP) *
-                              100
-                          )
-                        : 0}
-                      %
-                    </td>
-                    <td className="py-1.5 pr-2">
-                      {copFmt.format(quote.labor.saleCOP)}
-                    </td>
-                    <td className="py-1.5">{copFmt.format(quote.labor.ivaCOP)}</td>
-                  </tr>
-                  {quote.transportCostCOP > 0 ? (
-                    <tr className="border-t border-[#1f4636]">
-                      <td className="py-1.5 pr-2">Transporte</td>
-                      <td className="py-1.5 pr-2">1 gl</td>
-                      <td className="py-1.5 pr-2">
-                        {copFmt.format(quote.transportCostCOP)}
-                      </td>
-                      <td className="py-1.5 pr-2">0%</td>
-                      <td className="py-1.5 pr-2">
-                        {copFmt.format(quote.transportSaleCOP)}
-                      </td>
-                      <td className="py-1.5">
-                        {copFmt.format(quote.transportIvaCOP)}
-                      </td>
-                    </tr>
-                  ) : null}
-                  {quote.addons
-                    .filter((a) => a.enabled && a.group === "site")
-                    .map((a) => (
-                      <tr key={a.id} className="border-t border-[#1f4636]">
-                        <td className="py-1.5 pr-2">{a.label}</td>
-                        <td className="py-1.5 pr-2">
-                          {a.id === "overtime" ? `${a.extraQty} d` : "1 gl"}
-                        </td>
-                        <td className="py-1.5 pr-2">
-                          {copFmt.format(a.costCOP)}
-                        </td>
-                        <td className="py-1.5 pr-2">
-                          {a.saleCOP
-                            ? numFmt.format(
-                                ((a.saleCOP - a.costCOP) / a.saleCOP) * 100
-                              )
-                            : 0}
-                          %
-                        </td>
-                        <td className="py-1.5 pr-2">
-                          {copFmt.format(a.saleCOP)}
-                        </td>
-                        <td className="py-1.5">
-                          {copFmt.format(
-                            chargeIva ? Math.round(a.saleCOP * IVA_RATE) : 0
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t-2 border-[#d4b46a] text-sm font-semibold text-white">
-                    <td className="py-2 pr-2">Total</td>
-                    <td className="py-2 pr-2" />
-                    <td className="py-2 pr-2">
-                      {copFmt.format(costeoTotals.cost)}
-                    </td>
-                    <td className="py-2 pr-2" />
-                    <td className="py-2 pr-2">
-                      {copFmt.format(costeoTotals.sale)}
-                    </td>
-                    <td className="py-2">
-                      {copFmt.format(costeoTotals.iva)}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 text-sm text-[#c9d7cf]">
-              <div className="space-y-1">
-                <p className="text-[10px] font-semibold tracking-wide text-[#d4b46a] uppercase">
-                  Qué se cobra
-                </p>
-                <p>Equipos: {copFmt.format(quote.pl.saleEquipmentCOP)}</p>
-                <p>Ingeniería: {copFmt.format(quote.pl.saleEngineeringCOP)}</p>
-                <p>Cuadrilla: {copFmt.format(quote.pl.saleLaborCOP)}</p>
-                <p>Transporte: {copFmt.format(quote.pl.saleTransportCOP)}</p>
-                <p>Subtotal: {copFmt.format(quote.pl.saleNetCOP)}</p>
-                <p>IVA: {copFmt.format(quote.pl.ivaCOP)}</p>
-                <p className="font-semibold text-white">
-                  Total cliente: {copFmt.format(quote.pl.totalClientCOP)}
-                </p>
-              </div>
-              <div className="space-y-1">
-                <p className="text-[10px] font-semibold tracking-wide text-[#d4b46a] uppercase">
-                  En qué sale
-                </p>
-                <p>Costo equipos: {copFmt.format(quote.pl.costEquipmentCOP)}</p>
-                <p>Costo ingeniería: {copFmt.format(quote.pl.costEngineeringCOP)}</p>
-                <p>Costo cuadrilla: {copFmt.format(quote.pl.costLaborCOP)}</p>
-                <p>Transporte: {copFmt.format(quote.pl.costTransportCOP)}</p>
-                <p>Logística ({overheadPercent}%): {copFmt.format(quote.pl.overheadCOP)}</p>
-                <p className="font-medium text-white">
-                  Costo total: {copFmt.format(quote.pl.totalCostCOP)}
-                </p>
-                <p>Utilidad bruta: {copFmt.format(quote.pl.grossProfitCOP)}</p>
-              </div>
-            </div>
-            <div className="mt-4 rounded-xl bg-[#0a1f17] p-3 text-sm">
-              <p className="text-[10px] font-semibold tracking-wide text-[#d4b46a] uppercase">
-                Impuestos y caja
-              </p>
-              <div className="mt-2 grid gap-1 text-[#c9d7cf] sm:grid-cols-2">
-                <p>
-                  ICA equipos ({taxConfig.icaComercioPerMil}‰):{" "}
-                  {copFmt.format(quote.pl.taxes.icaBienesCOP)}
-                </p>
-                <p>
-                  ICA servicios ({taxConfig.icaServiciosPerMil}‰):{" "}
-                  {copFmt.format(quote.pl.taxes.icaServiciosCOP)}
-                </p>
-                <p>ICA a pagar: {copFmt.format(quote.pl.taxes.icaCOP)}</p>
-                <p>ReteICA (caja): {copFmt.format(quote.pl.taxes.reteIcaCOP)}</p>
-                <p>
-                  ReteFuente bienes: {copFmt.format(quote.pl.taxes.reteFuenteBienesCOP)}
-                </p>
-                <p>
-                  ReteFuente servicios:{" "}
-                  {copFmt.format(quote.pl.taxes.reteFuenteServiciosCOP)}
-                </p>
-                <p>ReteIVA (caja): {copFmt.format(quote.pl.taxes.reteIvaCOP)}</p>
-                <p>
-                  Renta {taxConfig.rentaPercent}%:{" "}
-                  {copFmt.format(quote.pl.taxes.rentaCOP)}
-                </p>
-              </div>
-              <p className="mt-3 text-base font-semibold text-white">
-                Ganancia neta: {copFmt.format(quote.pl.netProfitCOP)} (
-                {numFmt.format(quote.pl.netMarginPercent)}%)
-              </p>
-              <p className="mt-1 text-xs text-[#8aa398]">
-                El cliente paga {copFmt.format(quote.pl.totalClientCOP)} y retiene{" "}
-                {copFmt.format(quote.pl.taxes.withholdingsCOP)}. Caja que entra:{" "}
-                {copFmt.format(quote.pl.cashFromClientCOP)}. Después de costos e IVA
-                a DIAN: {copFmt.format(quote.pl.cashAfterCostsCOP)}.
-              </p>
-              <p className="mt-2 text-sm text-[#e8d9a8]">
-                Directriz: para ganar al menos{" "}
-                {copFmt.format(
-                  targetNetProfitCOP || Math.round(quote.pl.totalCostCOP * 0.12)
-                )}{" "}
-                netos, el subtotal de venta no debería bajar de{" "}
-                <span className="font-semibold">
-                  {copFmt.format(quote.pl.minSaleForTargetNetCOP)}
-                </span>
-                {quote.pl.saleNetCOP < quote.pl.minSaleForTargetNetCOP
-                  ? " — hoy está por debajo; suba ingeniería, cuadrilla o márgenes de estructura/cable."
-                  : " — esta cotización sí cubre el piso."}
-              </p>
-            </div>
+            <FinancialSummary
+              lines={quote.lines}
+              addons={quote.addons}
+              labor={quote.labor}
+              pl={quote.pl}
+              engineeringSaleCOP={engineeringSaleCOP}
+              engineeringCostCOP={engineeringCostCOP}
+              overheadPercent={overheadPercent}
+              transportSaleCOP={quote.transportSaleCOP}
+              transportCostCOP={quote.transportCostCOP}
+              taxConfig={taxConfig}
+              targetNetProfitCOP={targetNetProfitCOP}
+            />
             <div className="mt-4 space-y-2">
               <p className="text-[10px] font-semibold tracking-wide text-[#d4b46a] uppercase">
                 A qué sí subir precio (y a qué no)
@@ -4302,11 +4035,13 @@ function CotizadorInner() {
                     <span className="font-normal text-[#8aa398]">
                       (banda {t.minPercent}–{t.maxPercent}%)
                     </span>{" "}
-                    {t.status === "bajo"
-                      ? "· bajo"
-                      : t.status === "alto"
-                        ? "· alto"
-                        : "· ok"}
+                    {t.status === "bajo" ? (
+                      <span className="fin-alert fin-alert-low">bajo</span>
+                    ) : t.status === "alto" ? (
+                      <span className="fin-alert fin-alert-warn">alto</span>
+                    ) : (
+                      <span className="fin-alert fin-alert-ok">ok</span>
+                    )}
                     {t.canRaise ? " · puede subir" : ""}
                   </p>
                   <p className="mt-0.5 text-[#c9d7cf]">{t.advice}</p>

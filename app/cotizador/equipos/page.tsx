@@ -1188,14 +1188,22 @@ function CotizadorEquiposInner() {
                 onToggle={() => setCosteoOpen((v) => !v)}
               >
                 <p className="text-sm text-[#c9d7cf]">
-                  Costo {cop.format(totals.costCOP)} · Venta{" "}
-                  {cop.format(totals.subtotalCOP)} · IVA {cop.format(totals.ivaCOP)}
+                  <span className="fin-cost">Costo {cop.format(totals.costCOP)}</span>
+                  {" · "}
+                  <span className="fin-in">Venta {cop.format(totals.subtotalCOP)}</span>
+                  {" · "}
+                  <span className="fin-pass">IVA {cop.format(totals.ivaCOP)}</span>
                 </p>
                 {clientWithholds ? (
-                  <p className="mt-2 text-sm text-[#d4b46a]">
-                    Retenciones estimadas{" "}
-                    {cop.format(totals.pl.taxes.withholdingsCOP)} · caja{" "}
-                    {cop.format(totals.pl.cashFromClientCOP)}
+                  <p className="mt-2 text-sm">
+                    <span className="fin-pass">
+                      Retenciones estimadas{" "}
+                      {cop.format(totals.pl.taxes.withholdingsCOP)}
+                    </span>
+                    {" · "}
+                    <span className="fin-in">
+                      caja {cop.format(totals.pl.cashFromClientCOP)}
+                    </span>
                   </p>
                 ) : (
                   <p className="mt-2 text-sm text-[#c9d7cf]">
