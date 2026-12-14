@@ -74,25 +74,68 @@ function sanitizeItem(raw: Partial<WarrantyItem> | null | undefined, fallbackId:
   };
 }
 
-export function cloneWarranties(input?: SystemWarranties | null): SystemWarranties {
+export function cloneWarranties(
+  input?: SystemWarranties | null,
+  opts?: { keepEmpty?: boolean }
+): SystemWarranties {
   const items = Array.isArray(input?.items)
     ? input!.items.map((item, i) => sanitizeItem(item, `custom-${i}`))
     : DEFAULT_WARRANTY_ITEMS.map((item) => ({ ...item }));
   return {
-    items: items.length ? items : DEFAULT_WARRANTY_ITEMS.map((item) => ({ ...item })),
+    items:
+      items.length || opts?.keepEmpty
+        ? items
+        : DEFAULT_WARRANTY_ITEMS.map((item) => ({ ...item })),
     notes: String(input?.notes ?? ""),
+  };
+}
+
+/** Mismas partidas del cotizador de planta, apagadas hasta que se enciendan. */
+export function blankServiceWarranties(): SystemWarranties {
+  return {
+    items: DEFAULT_WARRANTY_ITEMS.map((item) => ({ ...item, enabled: false })),
+    notes: "",
   };
 }
 
 export function visibleWarrantyItems(
   warranties: SystemWarranties,
-  includeBattery = true
+  includeBattery = true,
+  opts?: { keepEmpty?: boolean }
 ): WarrantyItem[] {
-  return cloneWarranties(warranties).items.filter((item) => {
+  return cloneWarranties(warranties, opts).items.filter((item) => {
     if (!item.enabled) return false;
     if (!includeBattery && item.id === "batteries") return false;
     return true;
   });
+}
+
+/**
+ * Garantías de una cotización de servicios.
+ * Si quedaron las partidas de planta encendidas por el valor anterior,
+ * se apagan para que no salgan elementos que no se van a cotizar.
+ */
+export function serviceWarrantiesFromSaved(
+  input?: SystemWarranties | null
+): SystemWarranties {
+  if (!input) return blankServiceWarranties();
+  const cloned = cloneWarranties(input, { keepEmpty: true });
+  if (!cloned.items.length) return blankServiceWarranties();
+  const automaticNote = /Garantías según/i.test(cloned.notes);
+  const untouchedDefaults =
+    automaticNote &&
+    cloned.items.length === DEFAULT_WARRANTY_ITEMS.length &&
+    DEFAULT_WARRANTY_ITEMS.every((def) => {
+      const item = cloned.items.find((row) => row.id === def.id);
+      return Boolean(
+        item?.enabled && item.label === def.label && item.years === def.years
+      );
+    });
+  if (!untouchedDefaults) return cloned;
+  return {
+    items: cloned.items.map((item) => ({ ...item, enabled: false })),
+    notes: "",
+  };
 }
 
 export function yearsLabel(years: number): string {

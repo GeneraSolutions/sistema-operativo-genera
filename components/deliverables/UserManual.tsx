@@ -12,9 +12,11 @@ import type { EpcProposal } from "@/types/proposal";
 const num = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 });
 
 export function UserManual({ proposal: p }: { proposal: EpcProposal }) {
+  const keepEmptyWarranties = p.kind === "servicios";
   const warranties = visibleWarrantyItems(
-    cloneWarranties(p.warranties),
-    p.includeBattery
+    cloneWarranties(p.warranties, { keepEmpty: keepEmptyWarranties }),
+    p.includeBattery,
+    { keepEmpty: keepEmptyWarranties }
   );
 
   return (

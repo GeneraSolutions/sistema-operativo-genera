@@ -56,7 +56,13 @@ import {
   type SavedQuote,
 } from "@/lib/saved-quotes";
 import { OPEN_QUOTE_KEY } from "@/lib/saved-visits";
-import { cloneWarranties, type SystemWarranties } from "@/lib/warranties";
+import {
+  blankServiceWarranties,
+  cloneWarranties,
+  serviceWarrantiesFromSaved,
+  type SystemWarranties,
+  type WarrantyItem,
+} from "@/lib/warranties";
 import type { CustomCategory, InventoryItem } from "@/types/inventory";
 import type {
   ParticularTerm,
@@ -120,11 +126,9 @@ function CotizadorServiciosInner() {
   const [advancePercent, setAdvancePercent] = useState(50);
   const [paymentKind, setPaymentKind] = useState<PaymentKind>("two_shot");
   const [particularTerms, setParticularTerms] = useState<ParticularTerm[]>([]);
-  const [warranties, setWarranties] = useState<SystemWarranties>({
-    items: [],
-    notes:
-      "Garantías según ítems del inventario y alcance de servicio pactado con Genera Solutions SAS.",
-  });
+  const [warranties, setWarranties] = useState<SystemWarranties>(
+    blankServiceWarranties
+  );
   const [partnerCompanyName, setPartnerCompanyName] = useState("");
   const [partnerLogoDataUrl, setPartnerLogoDataUrl] = useState("");
   const [savedQuotes, setSavedQuotes] = useState<SavedQuote[]>([]);
@@ -363,6 +367,38 @@ function CotizadorServiciosInner() {
     );
   }
 
+  function patchWarranty(id: string, patch: Partial<WarrantyItem>) {
+    setWarranties((current) => ({
+      ...current,
+      items: current.items.map((item) =>
+        item.id === id ? { ...item, ...patch } : item
+      ),
+    }));
+  }
+
+  function addWarrantyLine() {
+    setWarranties((current) => ({
+      ...current,
+      items: [
+        ...current.items,
+        {
+          id: `custom-${crypto.randomUUID().slice(0, 8)}`,
+          label: "Garantía adicional",
+          years: 1,
+          detail: "",
+          enabled: true,
+        },
+      ],
+    }));
+  }
+
+  function removeWarrantyLine(id: string) {
+    setWarranties((current) => ({
+      ...current,
+      items: current.items.filter((item) => item.id !== id),
+    }));
+  }
+
   function patchLine(key: string, patch: Partial<QuoteLineInput>) {
     setQuoteLines((rows) =>
       rows.map((row) => (row.key === key ? { ...row, ...patch } : row))
@@ -411,7 +447,7 @@ function CotizadorServiciosInner() {
     );
     setCommercialProposalId(q.commercialProposalId ?? "");
     if (q.toggles) setToggles(q.toggles);
-    if (q.warranties) setWarranties(cloneWarranties(q.warranties));
+    setWarranties(serviceWarrantiesFromSaved(q.warranties));
     setParticularTerms(q.particularTerms ?? []);
     if (q.partnerCompanyName) setPartnerCompanyName(q.partnerCompanyName);
     if (q.partnerLogoDataUrl) setPartnerLogoDataUrl(q.partnerLogoDataUrl);
@@ -477,7 +513,7 @@ function CotizadorServiciosInner() {
       quoteLines,
       qtyLocked: true,
       toggles,
-      warranties: cloneWarranties(warranties),
+      warranties: cloneWarranties(warranties, { keepEmpty: true }),
       particularTerms,
       commercialProposalId: commercialProposalId || undefined,
       channel: aliado ? "aliado" : "genera",
@@ -1082,6 +1118,116 @@ function CotizadorServiciosInner() {
                 <dd>{cop.format(totals.totalCOP)}</dd>
               </div>
             </dl>
+          </section>
+
+          <section className="os-panel rounded-2xl border border-[#ddd6c8] bg-white p-5">
+            <h2 className="font-semibold">Garantías del sistema</h2>
+            <p className="mt-1 text-sm text-[#4d5c55]">
+              Este texto aparece al final de la cotización comercial. Encienda
+              solo las partidas de este servicio, cambie años o detalle, o
+              quítelas. Lo que edite aquí es lo que ve el cliente.
+            </p>
+            <div className="mt-4 space-y-3">
+              {warranties.items.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-xl border border-[#ddd6c8] bg-[#fbfaf6] px-3 py-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                      <input
+                        type="checkbox"
+                        checked={item.enabled}
+                        onChange={(e) =>
+                          patchWarranty(item.id, { enabled: e.target.checked })
+                        }
+                      />
+                      Incluir en la cotización
+                    </label>
+                    <button
+                      type="button"
+                      className="text-xs text-[#9b2c2c]"
+                      onClick={() => removeWarrantyLine(item.id)}
+                    >
+                      Quitar
+                    </button>
+                  </div>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-[1.4fr_0.6fr]">
+                    <label className="block text-sm">
+                      <span className="mb-1 block font-medium">Concepto</span>
+                      <input
+                        className={`${field} mt-1 bg-white`}
+                        value={item.label}
+                        onChange={(e) =>
+                          patchWarranty(item.id, { label: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label className="block text-sm">
+                      <span className="mb-1 block font-medium">Años</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={1}
+                        className={`${field} mt-1 bg-white`}
+                        value={item.years}
+                        onChange={(e) =>
+                          patchWarranty(item.id, {
+                            years: Number(e.target.value) || 0,
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
+                  <label className="mt-2 block text-sm">
+                    <span className="mb-1 block font-medium">
+                      Detalle (opcional)
+                    </span>
+                    <input
+                      className={`${field} mt-1 bg-white`}
+                      value={item.detail}
+                      placeholder="fábrica, corrosión, ≥80%…"
+                      onChange={(e) =>
+                        patchWarranty(item.id, { detail: e.target.value })
+                      }
+                    />
+                  </label>
+                </div>
+              ))}
+            </div>
+            <label className="mt-4 block text-sm">
+              <span className="mb-1 block font-medium">
+                Nota adicional de garantías
+              </span>
+              <textarea
+                rows={3}
+                className={`${field} mt-1`}
+                value={warranties.notes}
+                placeholder="Condiciones, exclusiones o cobertura extra para este servicio."
+                onChange={(e) =>
+                  setWarranties((current) => ({
+                    ...current,
+                    notes: e.target.value,
+                  }))
+                }
+              />
+            </label>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={addWarrantyLine}
+                className="rounded-xl bg-[#0f2a1f] px-3 py-2 text-sm font-medium text-white"
+              >
+                Agregar garantía
+              </button>
+              <button
+                type="button"
+                onClick={() => setWarranties(blankServiceWarranties())}
+                className="rounded-xl border border-[#d8d2c4] bg-white px-3 py-2 text-sm"
+              >
+                Restaurar partidas apagadas
+              </button>
+            </div>
           </section>
 
           <section className="os-panel rounded-2xl border border-[#ddd6c8] bg-white p-5">

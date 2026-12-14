@@ -41,9 +41,11 @@ export function CommercialContract({
     p.clientNit || "",
     p.clientDv
   );
+  const keepEmptyWarranties = p.kind === "servicios";
   const warranties = visibleWarrantyItems(
-    cloneWarranties(p.warranties),
-    p.includeBattery
+    cloneWarranties(p.warranties, { keepEmpty: keepEmptyWarranties }),
+    p.includeBattery,
+    { keepEmpty: keepEmptyWarranties }
   );
   const particularTerms = cleanParticularTerms(p.particularTerms);
   const particularNo = equipos || servicios ? 15 : 19;

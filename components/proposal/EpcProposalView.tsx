@@ -10,8 +10,10 @@ import { MonthlyEnergyChart } from "@/components/proposal/MonthlyEnergyChart";
 import { formatClientDocument } from "@/lib/client-party";
 import { GENERA_LEGAL } from "@/lib/company-legal";
 import { resolveClientDeliverables } from "@/lib/proposal-bonuses";
+import { summarizeServiceCommercialLines } from "@/lib/service-quote";
 import {
   cloneWarranties,
+  serviceWarrantiesFromSaved,
   visibleWarrantyItems,
   yearsLabel,
 } from "@/lib/warranties";
@@ -65,8 +67,18 @@ export function EpcProposalView({
   const co2T = co2Kg / 1000;
   const trees = Math.round(co2Kg / 21);
   const km = Math.round(co2Kg / 0.192);
-  const warranties = cloneWarranties(p.warranties);
-  const warrantyItems = visibleWarrantyItems(warranties, p.includeBattery);
+  const keepEmptyWarranties = p.kind === "servicios";
+  const warranties = cloneWarranties(
+    keepEmptyWarranties ? serviceWarrantiesFromSaved(p.warranties) : p.warranties,
+    { keepEmpty: keepEmptyWarranties }
+  );
+  const commercialLines =
+    p.kind === "servicios"
+      ? summarizeServiceCommercialLines(p.commercialLines)
+      : p.commercialLines;
+  const warrantyItems = visibleWarrantyItems(warranties, p.includeBattery, {
+    keepEmpty: keepEmptyWarranties,
+  });
   const clientDocs = resolveClientDeliverables(p.toggles);
   const isEquipos = p.kind === "equipos";
   const isKits = p.kind === "kits";
@@ -78,7 +90,7 @@ export function EpcProposalView({
     p.clientNit || "",
     p.clientDv
   );
-  const showLinePrices = p.commercialLines.some(
+  const showLinePrices = commercialLines.some(
     (line) => line.saleTotalCOP != null
   );
   const showItemPrices = showLinePrices && !isKits && p.kind !== "servicios";
@@ -270,12 +282,22 @@ export function EpcProposalView({
               <div className="gq-stack">
                 <p>{isServicios ? "Servicios" : "Suministro"}</p>
                 <strong>
-                  {p.commercialLines.length}
-                  <small>{p.commercialLines.length === 1 ? " ítem" : " ítems"}</small>
+                  {commercialLines.length}
+                  <small>
+                    {p.kind === "servicios"
+                      ? commercialLines.length === 1
+                        ? " categoría"
+                        : " categorías"
+                      : commercialLines.length === 1
+                        ? " ítem"
+                        : " ítems"}
+                  </small>
                 </strong>
                 <span>
                   {isServicios
-                    ? "Instalación u otros · con o sin equipos"
+                    ? p.kind === "servicios"
+                      ? "Alcance resumido por categoría"
+                      : "Instalación u otros · con o sin equipos"
                     : "Sin instalación · sin obra"}
                 </span>
               </div>
@@ -371,8 +393,8 @@ export function EpcProposalView({
           hint={
             isKits
               ? "Suministros y servicios integrales · 8 categorías"
-              : isServicios
-                ? "Servicios e ítems · alcance según descripción"
+              :             isServicios
+                ? "Suministros y servicios integrales"
                 : isEquipos
                   ? "Suministro de equipos · sin instalación"
                   : "Suministros y servicios integrales · 8 categorías"
@@ -384,7 +406,7 @@ export function EpcProposalView({
             </p>
           ) : null}
           <div className="gq-lines">
-            {p.commercialLines.map((line) => (
+            {commercialLines.map((line) => (
               <article key={line.index}>
                 <span>{String(line.index).padStart(2, "0")}</span>
                 <div>
@@ -402,7 +424,7 @@ export function EpcProposalView({
             {isKits
               ? "Inversión del kit completo. El desglose por ítem es interno de Genera Solutions SAS."
               : p.kind === "servicios"
-                ? "El valor de cada ítem es interno. Aquí solo se ve el subtotal, el IVA y el total con IVA."
+                ? "Alcance resumido por categoría. El desglose por ítem es interno de Genera Solutions SAS."
                 : isEquipos
                   ? "Suministro de equipos. No incluye instalación, ingeniería, visita técnica ni obra civil."
                   : "Inversión llave en mano. El desglose de costos unitarios es interno de Genera Solutions SAS."}

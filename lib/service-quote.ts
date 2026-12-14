@@ -148,6 +148,148 @@ export function serviceQuoteTotals(
   };
 }
 
+/** Las 8 categorías de Equipos y servicios, en el mismo orden y con el mismo nombre. */
+const SERVICE_QUOTE_GROUPS: {
+  title: string;
+  categories: string[];
+  description: string;
+}[] = [
+  {
+    title: "Sistema de Inversión y Conversión",
+    categories: ["inverter", "microinverter"],
+    description: "Equipos de conversión incluidos en el alcance",
+  },
+  {
+    title: "Sistema de Captación Fotovoltaica (Paneles)",
+    categories: ["panel"],
+    description: "Módulos incluidos en el alcance",
+  },
+  {
+    title: "Sistema de Almacenamiento de Energía",
+    categories: ["battery"],
+    description: "Almacenamiento incluido en el alcance",
+  },
+  {
+    title: "Infraestructura de Canalización y Ductería",
+    categories: ["lszh_sheath", "metal_channel"],
+    description: "Canalización y ductería según el alcance",
+  },
+  {
+    title: "Centro de Control y Protecciones Eléctricas",
+    categories: [
+      "protection_dc",
+      "protection_ac",
+      "dps",
+      "protection_box",
+      "combiner",
+      "ground_rod",
+    ],
+    description: "Protecciones y puesta a tierra incluidas en el alcance",
+  },
+  {
+    title: "Kit de Conectividad, Cableado y Monitoreo",
+    categories: ["cabling", "ac_cable", "mc4", "ground_cable", "ev_charger"],
+    description: "Cableado y conectividad incluidos en el alcance",
+  },
+  {
+    title: "Soporte Estructural y Anclaje Certificado",
+    categories: ["structure"],
+    description: "Soporte y anclaje incluidos en el alcance",
+  },
+  {
+    title: "Ingeniería, Gestión Legal y Logística",
+    categories: ["servicio"],
+    description: "Servicios, mano de obra y gestión incluidos en el alcance",
+  },
+];
+
+/**
+ * Resume los ítems de servicio en las categorías comerciales del cotizador.
+ * El cliente ve el alcance agrupado, sin marca, modelo ni cada unidad.
+ */
+export function serviceCommercialLines(
+  lines: PricedServiceLine[]
+): CommercialLine[] {
+  const buckets = SERVICE_QUOTE_GROUPS.map(() => [] as PricedServiceLine[]);
+  for (const line of lines) {
+    if (!(line.qty > 0)) continue;
+    let group = SERVICE_QUOTE_GROUPS.findIndex((entry) =>
+      entry.categories.includes(line.category)
+    );
+    if (group < 0) group = SERVICE_QUOTE_GROUPS.length - 1;
+    buckets[group].push(line);
+  }
+  const filled = SERVICE_QUOTE_GROUPS.map((group, index) => ({
+    group,
+    rows: buckets[index],
+    index,
+  })).filter((entry) => entry.rows.length > 0);
+  return filled.map((entry, n) => {
+    const counted = entry.index <= 2;
+    return {
+      index: n + 1,
+      title: entry.group.title,
+      description: entry.group.description,
+      qty: counted
+        ? entry.rows.reduce((sum, row) => sum + row.qty, 0)
+        : 1,
+      unit: "und",
+    };
+  });
+}
+
+const SERVICE_CATEGORY_TITLES = new Set(
+  SERVICE_QUOTE_GROUPS.map((group) => group.title)
+);
+
+function inferServiceCategory(line: CommercialLine): string {
+  const text = `${line.title} ${line.description}`.toLowerCase();
+  if (/microinversor|inversor|inverter/.test(text)) return "inverter";
+  if (/panel|módulo|modulo|fotovolta/.test(text)) return "panel";
+  if (/bater|almacen|kwh|dyness|pytes/.test(text)) return "battery";
+  if (/riel|estructura|clamp|clmap|anclaje|soporte/.test(text)) return "structure";
+  if (/coraza|canaleta|terminal|ducter|conduit|electrostatica/.test(text)) {
+    return "lszh_sheath";
+  }
+  if (/cable|mc4|conectiv|monitoreo|cargador/.test(text)) return "cabling";
+  if (
+    /protec|dps|breaker|circuito|varilla|acople|puesta a tierra|lug|\d+\s*a\b/.test(
+      text
+    )
+  ) {
+    return "protection_ac";
+  }
+  return "servicio";
+}
+
+/** Resume propuestas de servicios ya publicadas que todavía listan cada ítem. */
+export function summarizeServiceCommercialLines(
+  lines: CommercialLine[]
+): CommercialLine[] {
+  if (!lines.length) return lines;
+  if (lines.every((line) => SERVICE_CATEGORY_TITLES.has(line.title))) return lines;
+  return serviceCommercialLines(
+    lines.map((line, index) => ({
+      key: String(index),
+      itemId: "",
+      label: line.title,
+      brand: "",
+      model: "",
+      category: inferServiceCategory(line),
+      qty: line.qty,
+      unit: line.unit || "und",
+      costUnitCOP: 0,
+      marginPercent: 0,
+      saleUnitCOP: 0,
+      saleTotalCOP: 0,
+      ivaUnitCOP: 0,
+      ivaTotalCOP: 0,
+      applyIva: false,
+      fromInventory: false,
+    }))
+  );
+}
+
 export function buildServiceProposal(input: {
   id?: string;
   issuedAt?: string;
@@ -175,20 +317,7 @@ export function buildServiceProposal(input: {
   const { totals } = input;
   const first = totals.lines[0];
   const description = (input.serviceDescription || "").trim();
-  const commercialLines: CommercialLine[] = totals.lines.map((line, i) => ({
-    index: i + 1,
-    title: line.label,
-    description: [
-      line.fromInventory && line.brand
-        ? `${line.brand}${line.model ? ` · ${line.model}` : ""}`
-        : "Servicio / ítem",
-      line.unit ? `Unidad: ${line.unit}` : "",
-    ]
-      .filter(Boolean)
-      .join(" · "),
-    qty: line.qty,
-    unit: line.unit,
-  }));
+  const commercialLines = serviceCommercialLines(totals.lines);
 
   const payment = buildPaymentSchedule({
     kind: input.paymentKind ?? "two_shot",
@@ -229,13 +358,7 @@ export function buildServiceProposal(input: {
     );
   }
 
-  const warranties =
-    input.warranties ??
-    cloneWarranties({
-      items: [],
-      notes:
-        "Las garantías de equipos, si aplican, se detallan en los ítems del inventario incluidos. La mano de obra de Genera Solutions SAS se rige por lo pactado en esta oferta.",
-    });
+  const warranties = cloneWarranties(input.warranties, { keepEmpty: true });
 
   return {
     id: input.id ?? crypto.randomUUID(),

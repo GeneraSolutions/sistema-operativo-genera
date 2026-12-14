@@ -45,9 +45,11 @@ const STEPS = [
 ];
 
 export function QuoteExplainer({ proposal: p }: { proposal: EpcProposal }) {
+  const keepEmptyWarranties = p.kind === "servicios";
   const warranties = visibleWarrantyItems(
-    cloneWarranties(p.warranties),
-    p.includeBattery
+    cloneWarranties(p.warranties, { keepEmpty: keepEmptyWarranties }),
+    p.includeBattery,
+    { keepEmpty: keepEmptyWarranties }
   );
   const dailyKwh = Math.round(p.annualGenerationKWh / 365);
   const monthlySave = Math.round(p.annualEnergySavingsCOP / 12);

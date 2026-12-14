@@ -130,6 +130,12 @@ import {
   upsertBosKitLines,
 } from "@/lib/bos-kit";
 import {
+  buildPlantDefaultLines,
+  PLANT_DEFAULT_BATTERY_KWH,
+  isPlantDefaultLine,
+  scalePlantDefaultQuantities,
+} from "@/lib/plant-defaults";
+import {
   OPEN_LEAD_KEY,
   attachQuoteToLead,
   persistLeadsCloud,
@@ -412,7 +418,7 @@ function CotizadorInner() {
         aliado,
         username: sessionUser?.username,
         kind: "epc",
-      }),
+      }).sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt)),
     [savedQuotes, aliado, sessionUser?.username]
   );
   const installPlan = useMemo(
@@ -508,47 +514,12 @@ function CotizadorInner() {
     const items = loadInventory();
     setInventory(items);
     setCustomCats(loadCustomCategories());
-    const defaults = getDefaultsByCategory(items);
-    const structures = filterByCategory(items, "structure");
-    const mountDefault =
-      structures.find((s) => s.isDefault && s.mountType === "cubierta") ||
-      structures.find((s) => s.isDefault) ||
-      structures[0] ||
-      null;
-    const dc =
-      defaults.protection_dc ||
-      filterByCategory(items, "protection_dc")[0] ||
-      null;
-    const ac =
-      defaults.protection_ac ||
-      filterByCategory(items, "protection_ac")[0] ||
-      null;
-
     const kwpStart = (() => {
       const raw = searchParams.get("kwp");
       const v = raw ? Number(raw) : 50;
       return Number.isFinite(v) && v >= 1 && v <= 5000 ? v : 50;
     })();
-    const seedSel = {
-      panel: defaults.panel ?? null,
-      inverter: defaults.inverter ?? null,
-      battery: defaults.battery ?? null,
-      structure: mountDefault,
-      cabling: defaults.cabling ?? null,
-      protectionDc: dc,
-      protectionAc: ac,
-    };
-    const suggested = suggestQuantities(kwpStart, seedSel, false, 20, 12);
-    const initial: QuoteLineInput[] = [];
-    const push = (key: string, item: InventoryItem | null, n: number) => {
-      if (item) initial.push(lineFromItem(key, item, n));
-    };
-    push("panel", seedSel.panel, suggested.panels);
-    push("inverter", seedSel.inverter, suggested.inverters);
-    push("structure", seedSel.structure, suggested.structure);
-    push("cabling", seedSel.cabling, suggested.cabling);
-    push("protection_dc", seedSel.protectionDc, suggested.protectionDc);
-    push("protection_ac", seedSel.protectionAc, suggested.protectionAc);
+    const initial: QuoteLineInput[] = buildPlantDefaultLines(items, kwpStart);
 
     if (openId) pinActiveQuote(openId);
     const saved = openId
@@ -668,6 +639,8 @@ function CotizadorInner() {
     } else {
       lockQuantities(false);
       setWarranties(loadCompanyWarranties());
+      setIncludeBattery(true);
+      setBatteryKwh(PLANT_DEFAULT_BATTERY_KWH);
       setQuoteLines(initial);
       if (searchParams.get("visita") === "1") {
         const stored = loadStoredSiteVisit();
@@ -1197,6 +1170,34 @@ function CotizadorInner() {
     }, ms);
   }
 
+  async function duplicateLastQuote() {
+    const source = [...visibleQuotes].sort(
+      (a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt)
+    )[0];
+    if (!source) return;
+    const lines = (resolveQuoteLines(source) ?? source.quoteLines ?? []).map(
+      (line) => ({ ...line })
+    );
+    const base = (source.clientName || "Cotización").trim() || "Cotización";
+    const clientNameCopy = / copia$/i.test(base) ? base : `${base} copia`;
+    const copy: SavedQuote = {
+      ...source,
+      id: crypto.randomUUID(),
+      clientName: clientNameCopy,
+      name: `${clientNameCopy} · ${source.systemKwp} kWp`,
+      savedAt: new Date().toISOString(),
+      commercialProposalId: undefined,
+      quoteLines: lines,
+      qty: lines.length ? qtyFromLines(lines) : source.qty,
+      qtyLocked: true,
+    };
+    await persistQuote(copy);
+    loadQuote(copy);
+    showSaveFlash(
+      `Se guardó "${clientNameCopy}" como cotización nueva. "${source.clientName}" no se modificó.`
+    );
+  }
+
   function startBlankQuote() {
     clearQuoteDraft();
     clearActiveQuote();
@@ -1210,34 +1211,15 @@ function CotizadorInner() {
 
   /** Arma equipos de inventario para el rango, sin tocar el cliente ni el recibo. */
   function startScale(scale: QuoteScale) {
-    const defaults = getDefaultsByCategory(inventory);
-    const structures = filterByCategory(inventory, "structure");
-    const mountDefault =
-      structures.find((s) => s.isDefault && s.mountType === "cubierta") ||
-      structures.find((s) => s.isDefault) ||
-      structures[0] ||
-      null;
     editingQuoteId.current = undefined;
     setCommercialProposalId("");
     setScaleId(scale.id);
-    applyKit({
-      id: scale.id,
-      name: scale.name,
-      hint: scale.hint,
-      systemKwp: scale.startKwp,
-      includeBattery: false,
-      batteryKwh: 0,
-      mount: "cubierta",
-      peakSunHours,
-      equipment: {
-        panel: defaults.panel?.id,
-        inverter: defaults.inverter?.id,
-        structure: mountDefault?.id,
-        cabling: defaults.cabling?.id,
-        protectionDc: (defaults.protection_dc ?? filterByCategory(inventory, "protection_dc")[0])?.id,
-        protectionAc: (defaults.protection_ac ?? filterByCategory(inventory, "protection_ac")[0])?.id,
-      },
-    });
+    setSystemKwp(scale.startKwp);
+    setIncludeBattery(true);
+    setBatteryKwh(PLANT_DEFAULT_BATTERY_KWH);
+    setMount("cubierta");
+    lockQuantities(false);
+    setQuoteLines(buildPlantDefaultLines(inventory, scale.startKwp));
     setTechnicians(scale.startKwp < 10 ? 2 : scale.startKwp < 50 ? 3 : 4);
     showSaveFlash(
       `Sistema ${scale.name.toLowerCase()} de ${numFmt.format(scale.startKwp)} kWp, con el equipo del inventario. El cliente y el recibo no se copiaron.`
@@ -1277,7 +1259,7 @@ function CotizadorInner() {
     goToStep(2);
   }
 
-  function applyKit(kit: EquipmentKit) {
+  function applyKit(kit: EquipmentKit, opts?: { includeBos?: boolean }) {
     const find = (id?: string) => inventory.find((i) => i.id === id) ?? null;
     setSystemKwp(kit.systemKwp);
     setPeakSunHours(kit.peakSunHours);
@@ -1314,12 +1296,14 @@ function CotizadorInner() {
     if (kit.includeBattery) add("battery", sel.battery, suggested.batteries);
     lockQuantities(false);
     setQuoteLines(
-      upsertBosKitLines(next, {
-        panelCount: suggested.panels,
-        inverter: sel.inverter,
-        hybrid: isHybridInverter(sel.inverter),
-        inventory,
-      })
+      opts?.includeBos === false
+        ? next
+        : upsertBosKitLines(next, {
+            panelCount: suggested.panels,
+            inverter: sel.inverter,
+            hybrid: isHybridInverter(sel.inverter),
+            inventory,
+          })
     );
   }
 
@@ -1497,14 +1481,16 @@ function CotizadorInner() {
       batteryKwh,
       12
     );
-    const core = applySuggestedQuantities(lines, suggested, {
-      preserveKeys: visitLinked ? ["cabling"] : [],
-    });
-    return upsertBosKitLines(core, {
-      panelCount: suggested.panels,
-      inverter: sel.inverter,
-      hybrid: isHybridInverter(sel.inverter),
-      inventory,
+    const scaled = scalePlantDefaultQuantities(
+      lines,
+      kwp,
+      visitLinked ? ["cabling"] : []
+    );
+    return applySuggestedQuantities(scaled, suggested, {
+      preserveKeys: [
+        ...(visitLinked ? ["cabling"] : []),
+        ...scaled.filter(isPlantDefaultLine).map((line) => line.key),
+      ],
     });
   }
 
@@ -2023,17 +2009,13 @@ function CotizadorInner() {
               ) : null}
             </div>
           ) : null}
-          {visibleQuotes[0] ? (
+          {visibleQuotes.length ? (
             <button
               type="button"
               className="os-btn os-btn-ghost"
-              title={`Duplicar ${visibleQuotes[0].name}`}
+              title="Duplicar la última cotización guardada como una cotización nueva"
               onClick={() => {
-                const copy = snapshotCurrent(`Copia · ${visibleQuotes[0].name}`);
-                copy.clientName = `${copy.clientName} (copia)`;
-                copy.commercialProposalId = undefined;
-                persistQuote(copy);
-                loadQuote(copy);
+                void duplicateLastQuote();
               }}
             >
               <Copy size={16} />
@@ -3077,7 +3059,7 @@ function CotizadorInner() {
                 const productOpen = lineProductKey === line.key;
                 const title = item
                   ? `${item.brand} ${item.model || item.name}`.trim()
-                  : "Equipo";
+                  : line.label || "Equipo";
                 return (
                   <div
                     key={line.key}

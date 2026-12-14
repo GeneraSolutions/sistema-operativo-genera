@@ -7,8 +7,10 @@ import { MonthlyEnergyChart } from "@/components/proposal/MonthlyEnergyChart";
 import { formatClientDocument } from "@/lib/client-party";
 import { GENERA_LEGAL } from "@/lib/company-legal";
 import { resolveClientDeliverables } from "@/lib/proposal-bonuses";
+import { summarizeServiceCommercialLines } from "@/lib/service-quote";
 import {
   cloneWarranties,
+  serviceWarrantiesFromSaved,
   visibleWarrantyItems,
   yearsLabel,
 } from "@/lib/warranties";
@@ -89,8 +91,18 @@ export function EpcProposalClassic({
   const co2T = co2Kg / 1000;
   const trees = Math.round(co2Kg / 21);
   const km = Math.round(co2Kg / 0.192);
-  const warranties = cloneWarranties(p.warranties);
-  const warrantyItems = visibleWarrantyItems(warranties, p.includeBattery);
+  const keepEmptyWarranties = p.kind === "servicios";
+  const warranties = cloneWarranties(
+    keepEmptyWarranties ? serviceWarrantiesFromSaved(p.warranties) : p.warranties,
+    { keepEmpty: keepEmptyWarranties }
+  );
+  const commercialLines =
+    p.kind === "servicios"
+      ? summarizeServiceCommercialLines(p.commercialLines)
+      : p.commercialLines;
+  const warrantyItems = visibleWarrantyItems(warranties, p.includeBattery, {
+    keepEmpty: keepEmptyWarranties,
+  });
   const clientDocs = resolveClientDeliverables(p.toggles);
   const isEquipos = p.kind === "equipos";
   const isKits = p.kind === "kits";
@@ -103,7 +115,7 @@ export function EpcProposalClassic({
     p.clientNit || "",
     p.clientDv
   );
-  const showLinePrices = p.commercialLines.some(
+  const showLinePrices = commercialLines.some(
     (line) => line.saleTotalCOP != null
   );
   const showItemPrices = showLinePrices && !isKits && p.kind !== "servicios";
@@ -364,12 +376,12 @@ export function EpcProposalClassic({
         <section className="mt-12">
           <SectionHead
             n={isSimpleOffer ? (kitOffer ? 2 : 1) : 2}
-            title={isKits ? "La inversión" : isServicios ? "Ítems cotizados" : isSimpleOffer ? "Equipos cotizados" : "Equipos y servicios"}
+            title={isKits ? "La inversión" : isServicios ? "Equipos y servicios" : isSimpleOffer ? "Equipos cotizados" : "Equipos y servicios"}
             subtitle={
               isKits
                 ? "Suministros y servicios integrales · 8 categorías"
                 : isServicios
-                  ? "Servicios e ítems · alcance según descripción"
+                  ? "Suministros y servicios integrales"
                   : isEquipos
                     ? "Suministro de equipos · sin instalación"
                     : "Technical Bundling · 8 categorías comerciales"
@@ -382,9 +394,9 @@ export function EpcProposalClassic({
           ) : null}
           <div className="overflow-hidden rounded-2xl border border-[#1e2d4a] bg-[#10182c]">
             <div className="border-b border-[#1e2d4a] px-4 py-3 text-xs font-semibold tracking-[0.16em] text-[#8aa0c2] uppercase">
-              {isKits || !isSimpleOffer
-                ? "Suministros y servicios integrales · 8 categorías"
-                : `${p.commercialLines.length} ítem${p.commercialLines.length === 1 ? "" : "s"}`}
+              {isKits || !isSimpleOffer || p.kind === "servicios"
+                ? "Suministros y servicios integrales"
+                : `${commercialLines.length} ítem${commercialLines.length === 1 ? "" : "s"}`}
             </div>
             <table className="w-full text-left text-sm">
               <thead className="text-[#6b7c99]">
@@ -401,7 +413,7 @@ export function EpcProposalClassic({
                 </tr>
               </thead>
               <tbody>
-                {p.commercialLines.map((line) => (
+                {commercialLines.map((line) => (
                   <tr key={line.index} className="border-t border-[#1e2d4a]">
                     <td className="px-4 py-3 text-[#8aa0c2]">{line.index}</td>
                     <td className="px-4 py-3">
@@ -434,7 +446,7 @@ export function EpcProposalClassic({
                 {isKits
                   ? "Inversión del kit completo. El desglose por ítem es interno de Genera Solutions SAS."
                   : p.kind === "servicios"
-                    ? "El valor de cada ítem es interno. Aquí solo se ve el subtotal, el IVA y el total con IVA."
+                    ? "Alcance resumido por categoría. El desglose por ítem es interno de Genera Solutions SAS."
                     : isEquipos
                       ? "Suministro de equipos. No incluye instalación, ingeniería, visita técnica ni obra civil."
                       : "Inversión llave en mano. El desglose de costos unitarios es interno de Genera Solutions SAS."}
