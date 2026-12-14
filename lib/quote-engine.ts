@@ -67,6 +67,8 @@ export interface QuoteParams {
   inventory?: InventoryItem[];
   /** Gastos indirectos de obra (% sobre venta de equipos) — costo interno, no se cobra aparte */
   overheadPercent: number;
+  /** Transporte en COP, aparte de logística. Se cobra al cliente al mismo costo. */
+  transportCostCOP?: number;
   chargeIva: boolean;
   engineeringSaleCOP: number;
   engineeringCostCOP: number;
@@ -110,6 +112,9 @@ export interface QuoteBreakdown {
   /** @deprecated use overheadCOP — se mantiene para propuestas viejas */
   softCostCOP: number;
   overheadCOP: number;
+  transportCostCOP: number;
+  transportSaleCOP: number;
+  transportIvaCOP: number;
   marginCOP: number;
   saleSubtotalCOP: number;
   ivaCOP: number;
@@ -416,17 +421,32 @@ export function calculateParametricQuote(params: QuoteParams): QuoteBreakdown {
   const overheadCOP = Math.round(
     equipmentSale * (Math.max(0, params.overheadPercent) / 100)
   );
+  const transportCostCOP = Math.max(
+    0,
+    Math.round(params.transportCostCOP ?? 0)
+  );
+  const transportSaleCOP = transportCostCOP;
+  const transportIvaCOP =
+    params.chargeIva && transportSaleCOP > 0
+      ? Math.round(transportSaleCOP * IVA_RATE)
+      : 0;
 
-  const ivaCOP = equipmentIva + engineeringIva + laborIva;
-  const saleSubtotalCOP = equipmentSale + engineeringSale + laborSale;
+  const ivaCOP = equipmentIva + engineeringIva + laborIva + transportIvaCOP;
+  const saleSubtotalCOP =
+    equipmentSale + engineeringSale + laborSale + transportSaleCOP;
   const totalCapexCOP = saleSubtotalCOP + ivaCOP;
   const marginCOP = Math.max(
     0,
-    saleSubtotalCOP - equipmentCost - engineeringCost - laborCost - overheadCOP
+    saleSubtotalCOP -
+      equipmentCost -
+      engineeringCost -
+      laborCost -
+      transportCostCOP -
+      overheadCOP
   );
 
   const totalInternalCost =
-    equipmentCost + engineeringCost + laborCost + overheadCOP;
+    equipmentCost + engineeringCost + laborCost + transportCostCOP + overheadCOP;
   const targetNet =
     params.targetNetProfitCOP > 0
       ? params.targetNetProfitCOP
@@ -439,6 +459,8 @@ export function calculateParametricQuote(params: QuoteParams): QuoteBreakdown {
     costEngineeringCOP: engineeringCost,
     saleLaborCOP: laborSale,
     costLaborCOP: laborCost,
+    saleTransportCOP: transportSaleCOP,
+    costTransportCOP: transportCostCOP,
     overheadCOP,
     ivaCOP,
     targetNetProfitCOP: targetNet,
@@ -498,6 +520,9 @@ export function calculateParametricQuote(params: QuoteParams): QuoteBreakdown {
     hardCostCOP: equipmentCost,
     softCostCOP: overheadCOP,
     overheadCOP,
+    transportCostCOP,
+    transportSaleCOP,
+    transportIvaCOP,
     marginCOP,
     saleSubtotalCOP,
     ivaCOP,

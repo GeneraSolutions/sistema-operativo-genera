@@ -272,6 +272,8 @@ function CotizadorInner() {
   const [batteryKwh, setBatteryKwh] = useState(20);
   const [mount, setMount] = useState<MountPreference>("cubierta");
   const [overheadPercent, setOverheadPercent] = useState(3);
+  const [includeTransport, setIncludeTransport] = useState(false);
+  const [transportCostCOP, setTransportCostCOP] = useState(0);
   const [chargeIva, setChargeIva] = useState(true);
   const [engineeringSaleCOP, setEngineeringSaleCOP] = useState(0);
   const [engineeringCostCOP, setEngineeringCostCOP] = useState(0);
@@ -829,6 +831,7 @@ function CotizadorInner() {
         quoteLines,
         inventory,
         overheadPercent,
+        transportCostCOP: includeTransport ? transportCostCOP : 0,
         chargeIva,
         engineeringSaleCOP,
         engineeringCostCOP,
@@ -858,6 +861,8 @@ function CotizadorInner() {
       quoteLines,
       inventory,
       overheadPercent,
+      includeTransport,
+      transportCostCOP,
       chargeIva,
       engineeringSaleCOP,
       engineeringCostCOP,
@@ -1252,6 +1257,8 @@ function CotizadorInner() {
     setBatteryKwh(q.batteryKwh);
     setMount(q.mount);
     setOverheadPercent(q.overheadPercent ?? q.softCostPercent ?? 3);
+    setIncludeTransport(Boolean(q.includeTransport));
+    setTransportCostCOP(Math.max(0, q.transportCostCOP ?? 0));
     setEngineeringSaleCOP(q.engineeringSaleCOP ?? 0);
     setEngineeringCostCOP(q.engineeringCostCOP ?? 0);
     setTechnicians(q.technicians ?? (q.systemKwp < 10 ? 2 : q.systemKwp < 50 ? 3 : 4));
@@ -1370,6 +1377,7 @@ function CotizadorInner() {
       quoteLines: pricedLines,
       inventory,
       overheadPercent,
+      transportCostCOP: includeTransport ? transportCostCOP : 0,
       chargeIva,
       engineeringSaleCOP,
       engineeringCostCOP,
@@ -1531,6 +1539,8 @@ function CotizadorInner() {
       mount,
       softCostPercent: overheadPercent,
       overheadPercent,
+      includeTransport,
+      transportCostCOP,
       engineeringSaleCOP,
       engineeringCostCOP,
       technicians,
@@ -1698,6 +1708,8 @@ function CotizadorInner() {
     setBatteryKwh(q.batteryKwh);
     setMount(q.mount);
     setOverheadPercent(q.overheadPercent ?? q.softCostPercent ?? 3);
+    setIncludeTransport(Boolean(q.includeTransport));
+    setTransportCostCOP(Math.max(0, q.transportCostCOP ?? 0));
     setEngineeringSaleCOP(q.engineeringSaleCOP ?? 0);
     setEngineeringCostCOP(q.engineeringCostCOP ?? 0);
     setTechnicians(q.technicians ?? 3);
@@ -1808,21 +1820,24 @@ function CotizadorInner() {
       quote.addons
         .filter((addon) => addon.enabled)
         .reduce((sum, addon) => sum + addon.costCOP, 0) +
-      quote.labor.costCOP,
+      quote.labor.costCOP +
+      quote.transportCostCOP,
     sale:
       quote.lines.reduce((sum, line) => sum + line.saleTotalCOP, 0) +
       (showEngineeringAdj ? engineeringSaleCOP : 0) +
       quote.addons
         .filter((addon) => addon.enabled)
         .reduce((sum, addon) => sum + addon.saleCOP, 0) +
-      quote.labor.saleCOP,
+      quote.labor.saleCOP +
+      quote.transportSaleCOP,
     iva:
       quote.lines.reduce((sum, line) => sum + line.ivaTotalCOP, 0) +
       (showEngineeringAdj ? addonIvaCOP(engineeringSaleCOP) : 0) +
       quote.addons
         .filter((addon) => addon.enabled)
         .reduce((sum, addon) => sum + addonIvaCOP(addon.saleCOP), 0) +
-      quote.labor.ivaCOP,
+      quote.labor.ivaCOP +
+      quote.transportIvaCOP,
   };
   const equiposTotals = quoteLines.reduce(
     (acc, line) => {
@@ -2711,8 +2726,8 @@ function CotizadorInner() {
                     }
                   />
                   <span className="mt-1 block text-[11px] text-[#6d7c74]">
-                    Costo interno (viáticos, grúa, fletes). No se suma como línea
-                    extra al cliente.
+                    Costo interno de obra. El transporte se edita aparte y no
+                    entra en este porcentaje.
                   </span>
                 </label>
                 <label className="flex items-end gap-2 pb-2 text-sm font-medium">
@@ -2723,6 +2738,43 @@ function CotizadorInner() {
                   />
                   Cobrar IVA 19% (interno)
                 </label>
+                <div className="sm:col-span-2 rounded-xl border border-[#d8d2c4] bg-[#fbfaf6] px-3 py-2.5">
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <input
+                      type="checkbox"
+                      checked={includeTransport}
+                      onChange={(e) => setIncludeTransport(e.target.checked)}
+                    />
+                    Transporte
+                  </label>
+                  {includeTransport ? (
+                    <label className="mt-2 block text-sm">
+                      <span className="mb-1 block font-medium">
+                        Costo del transporte (COP)
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        className="w-full rounded-xl border border-[#d8d2c4] bg-white px-3 py-2.5"
+                        value={transportCostCOP}
+                        onChange={(e) =>
+                          setTransportCostCOP(
+                            Math.max(0, Number(e.target.value) || 0)
+                          )
+                        }
+                      />
+                      <span className="mt-1 block text-[11px] text-[#6d7c74]">
+                        Queda fuera de logística. Se suma al costo y al precio
+                        del cliente por el mismo valor.
+                      </span>
+                    </label>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-[#6d7c74]">
+                      Actívalo para escribir el costo del transporte de esta
+                      obra.
+                    </p>
+                  )}
+                </div>
               </div>
 
               <div className="rounded-xl border border-[#d8d2c4] bg-[#fbfaf6] p-3">
@@ -4090,6 +4142,22 @@ function CotizadorInner() {
                     </td>
                     <td className="py-1.5">{copFmt.format(quote.labor.ivaCOP)}</td>
                   </tr>
+                  {quote.transportCostCOP > 0 ? (
+                    <tr className="border-t border-[#1f4636]">
+                      <td className="py-1.5 pr-2">Transporte</td>
+                      <td className="py-1.5 pr-2">1 gl</td>
+                      <td className="py-1.5 pr-2">
+                        {copFmt.format(quote.transportCostCOP)}
+                      </td>
+                      <td className="py-1.5 pr-2">0%</td>
+                      <td className="py-1.5 pr-2">
+                        {copFmt.format(quote.transportSaleCOP)}
+                      </td>
+                      <td className="py-1.5">
+                        {copFmt.format(quote.transportIvaCOP)}
+                      </td>
+                    </tr>
+                  ) : null}
                   {quote.addons
                     .filter((a) => a.enabled && a.group === "site")
                     .map((a) => (
@@ -4146,6 +4214,7 @@ function CotizadorInner() {
                 <p>Equipos: {copFmt.format(quote.pl.saleEquipmentCOP)}</p>
                 <p>Ingeniería: {copFmt.format(quote.pl.saleEngineeringCOP)}</p>
                 <p>Cuadrilla: {copFmt.format(quote.pl.saleLaborCOP)}</p>
+                <p>Transporte: {copFmt.format(quote.pl.saleTransportCOP)}</p>
                 <p>Subtotal: {copFmt.format(quote.pl.saleNetCOP)}</p>
                 <p>IVA: {copFmt.format(quote.pl.ivaCOP)}</p>
                 <p className="font-semibold text-white">
@@ -4159,6 +4228,7 @@ function CotizadorInner() {
                 <p>Costo equipos: {copFmt.format(quote.pl.costEquipmentCOP)}</p>
                 <p>Costo ingeniería: {copFmt.format(quote.pl.costEngineeringCOP)}</p>
                 <p>Costo cuadrilla: {copFmt.format(quote.pl.costLaborCOP)}</p>
+                <p>Transporte: {copFmt.format(quote.pl.costTransportCOP)}</p>
                 <p>Logística ({overheadPercent}%): {copFmt.format(quote.pl.overheadCOP)}</p>
                 <p className="font-medium text-white">
                   Costo total: {copFmt.format(quote.pl.totalCostCOP)}

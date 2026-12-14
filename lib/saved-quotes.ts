@@ -48,6 +48,8 @@ export interface SavedQuote {
   mount: MountPreference;
   softCostPercent: number;
   overheadPercent?: number;
+  includeTransport?: boolean;
+  transportCostCOP?: number;
   engineeringSaleCOP?: number;
   engineeringCostCOP?: number;
   technicians?: number;

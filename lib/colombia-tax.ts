@@ -216,12 +216,14 @@ export interface ProjectPL {
   saleEquipmentCOP: number;
   saleEngineeringCOP: number;
   saleLaborCOP: number;
+  saleTransportCOP: number;
   saleNetCOP: number;
   ivaCOP: number;
   totalClientCOP: number;
   costEquipmentCOP: number;
   costEngineeringCOP: number;
   costLaborCOP: number;
+  costTransportCOP: number;
   overheadCOP: number;
   totalCostCOP: number;
   grossProfitCOP: number;
@@ -241,6 +243,8 @@ export function calculateProjectPL(opts: {
   costEngineeringCOP: number;
   saleLaborCOP: number;
   costLaborCOP: number;
+  saleTransportCOP?: number;
+  costTransportCOP?: number;
   overheadCOP: number;
   ivaCOP: number;
   targetNetProfitCOP: number;
@@ -251,11 +255,15 @@ export function calculateProjectPL(opts: {
   const saleEquipmentCOP = Math.max(0, opts.saleEquipmentCOP);
   const saleEngineeringCOP = Math.max(0, opts.saleEngineeringCOP);
   const saleLaborCOP = Math.max(0, opts.saleLaborCOP);
-  const saleNetCOP = saleEquipmentCOP + saleEngineeringCOP + saleLaborCOP;
+  const saleTransportCOP = Math.max(0, opts.saleTransportCOP ?? 0);
+  const costTransportCOP = Math.max(0, opts.costTransportCOP ?? 0);
+  const saleNetCOP =
+    saleEquipmentCOP + saleEngineeringCOP + saleLaborCOP + saleTransportCOP;
   const totalCostCOP =
     Math.max(0, opts.costEquipmentCOP) +
     Math.max(0, opts.costEngineeringCOP) +
     Math.max(0, opts.costLaborCOP) +
+    costTransportCOP +
     Math.max(0, opts.overheadCOP);
   const ivaCOP = Math.max(0, opts.ivaCOP);
   const totalClientCOP = saleNetCOP + ivaCOP;
@@ -264,7 +272,8 @@ export function calculateProjectPL(opts: {
     saleEquipmentCOP * (opts.config.icaComercioPerMil / 1000)
   );
   const icaServiciosCOP = Math.round(
-    (saleEngineeringCOP + saleLaborCOP) * (opts.config.icaServiciosPerMil / 1000)
+    (saleEngineeringCOP + saleLaborCOP + saleTransportCOP) *
+      (opts.config.icaServiciosPerMil / 1000)
   );
   const icaCOP = icaBienesCOP + icaServiciosCOP;
 
@@ -276,7 +285,7 @@ export function calculateProjectPL(opts: {
     : 0;
   const reteFuenteServiciosCOP = opts.clientWithholds
     ? Math.round(
-        (saleEngineeringCOP + saleLaborCOP) *
+        (saleEngineeringCOP + saleLaborCOP + saleTransportCOP) *
           (opts.config.reteFuenteServiciosPercent / 100)
       )
     : 0;
@@ -314,7 +323,7 @@ export function calculateProjectPL(opts: {
 
   const taxes: ProjectTaxes = {
     baseBienesCOP: saleEquipmentCOP,
-    baseServiciosCOP: saleEngineeringCOP + saleLaborCOP,
+    baseServiciosCOP: saleEngineeringCOP + saleLaborCOP + saleTransportCOP,
     icaBienesCOP,
     icaServiciosCOP,
     icaCOP,
@@ -331,12 +340,14 @@ export function calculateProjectPL(opts: {
     saleEquipmentCOP,
     saleEngineeringCOP,
     saleLaborCOP,
+    saleTransportCOP,
     saleNetCOP,
     ivaCOP,
     totalClientCOP,
     costEquipmentCOP: opts.costEquipmentCOP,
     costEngineeringCOP: opts.costEngineeringCOP,
     costLaborCOP: opts.costLaborCOP,
+    costTransportCOP,
     overheadCOP: opts.overheadCOP,
     totalCostCOP,
     grossProfitCOP,

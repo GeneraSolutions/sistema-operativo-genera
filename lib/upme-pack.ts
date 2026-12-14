@@ -141,6 +141,9 @@ export async function buildUpmePack(job: ObraJob): Promise<UpmePack> {
       quoteLines: lines.length ? lines : undefined,
       inventory: items,
       overheadPercent: quote.overheadPercent ?? quote.softCostPercent ?? 3,
+      transportCostCOP: quote.includeTransport
+        ? Math.max(0, quote.transportCostCOP ?? 0)
+        : 0,
       chargeIva: quote.chargeIva,
       engineeringSaleCOP: quote.engineeringSaleCOP ?? 0,
       engineeringCostCOP: quote.engineeringCostCOP ?? 0,
