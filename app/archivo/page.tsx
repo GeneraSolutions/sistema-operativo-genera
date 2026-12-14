@@ -71,6 +71,19 @@ function when(iso: string) {
   return Number.isFinite(t) ? whenFmt.format(t) : iso;
 }
 
+function inverterHint(quote: SavedQuote): string {
+  const line = (quote.quoteLines || []).find(
+    (row) =>
+      row.key === "inverter" ||
+      String(row.itemId || "").startsWith("inverter") ||
+      /inversor|sun\d+\s*k/i.test(row.label || "")
+  );
+  const label = line?.label?.trim();
+  if (!label) return "";
+  const kw = label.match(/(\d+(?:[.,]\d+)?)\s*k/i);
+  return kw ? `Inversor ${kw[1].replace(",", ".")} kW` : label;
+}
+
 function hay(parts: Array<string | number | undefined | null>) {
   return normalizeSearch(parts.filter(Boolean).join(" "));
 }
@@ -172,28 +185,43 @@ export default function ArchivoPage() {
 
   const visibleQuotes = useMemo(
     () =>
-      generaQuotes.filter((q) =>
-        matches(
-          query,
-          hay([q.name, q.clientName, q.clientCity, q.savedByName, q.savedBy, q.kind])
+      generaQuotes
+        .filter((q) =>
+          matches(
+            query,
+            hay([
+              q.name,
+              q.clientName,
+              q.clientCity,
+              q.clientAddress,
+              q.savedByName,
+              q.savedBy,
+              q.kind,
+              q.systemKwp ? `${q.systemKwp} kWp` : "",
+              inverterHint(q),
+              ...(q.quoteLines || []).map((line) => line.label),
+            ])
+          )
         )
-      ),
+        .sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt)),
     [generaQuotes, query]
   );
   const visibleAliados = useMemo(
     () =>
-      aliadoQuotes.filter((q) =>
-        matches(
-          query,
-          hay([
-            q.name,
-            q.clientName,
-            q.partnerCompanyName,
-            q.savedByName,
-            q.savedBy,
-          ])
+      aliadoQuotes
+        .filter((q) =>
+          matches(
+            query,
+            hay([
+              q.name,
+              q.clientName,
+              q.partnerCompanyName,
+              q.savedByName,
+              q.savedBy,
+            ])
+          )
         )
-      ),
+        .sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt)),
     [aliadoQuotes, query]
   );
   const visibleVisits = useMemo(
@@ -367,6 +395,7 @@ export default function ArchivoPage() {
                       : q.systemKwp
                         ? `${q.systemKwp} kWp`
                         : "",
+                inverterHint(q),
                 q.clientCity,
                 q.savedByName || q.savedBy,
                 when(q.savedAt),
