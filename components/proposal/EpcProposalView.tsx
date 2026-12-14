@@ -10,6 +10,7 @@ import { MonthlyEnergyChart } from "@/components/proposal/MonthlyEnergyChart";
 import { formatClientDocument } from "@/lib/client-party";
 import { GENERA_LEGAL } from "@/lib/company-legal";
 import { resolveClientDeliverables } from "@/lib/proposal-bonuses";
+import { proposalPlace } from "@/lib/proposal-place";
 import { summarizeServiceCommercialLines } from "@/lib/service-quote";
 import {
   cloneWarranties,
@@ -250,11 +251,10 @@ export function EpcProposalView({
               <h1>{p.clientName}</h1>
               <p className="gq-place">
                 {[
-                  p.clientCity,
+                  proposalPlace(p),
                   nitLabel,
                   isSimpleOffer ? p.clientEmail : "",
                   isSimpleOffer ? p.clientPhone : "",
-                  isSimpleOffer ? p.clientAddress : "",
                 ]
                   .filter(Boolean)
                   .join(" · ")}

@@ -7,6 +7,7 @@ import { MonthlyEnergyChart } from "@/components/proposal/MonthlyEnergyChart";
 import { formatClientDocument } from "@/lib/client-party";
 import { GENERA_LEGAL } from "@/lib/company-legal";
 import { resolveClientDeliverables } from "@/lib/proposal-bonuses";
+import { proposalPlace } from "@/lib/proposal-place";
 import { summarizeServiceCommercialLines } from "@/lib/service-quote";
 import {
   cloneWarranties,
@@ -215,7 +216,7 @@ export function EpcProposalClassic({
           <InfoTile
             label="Cliente"
             value={p.clientName}
-            hint={[nitLabel, p.clientCity].filter(Boolean).join(" · ")}
+            hint={[nitLabel, proposalPlace(p)].filter(Boolean).join(" · ")}
           />
           {isSimpleOffer ? (
             <>
