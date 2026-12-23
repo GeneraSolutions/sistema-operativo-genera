@@ -865,12 +865,17 @@ export default function GastosPage() {
       title="Gastos"
       subtitle="Compras a proveedores y pagos a trabajadores, por proyecto"
       actions={
-        active ? (
+        <>
+        <a href="/contabilidad" className="os-btn os-btn-ghost">
+          Contabilidad
+        </a>
+        {active ? (
           <span className="os-btn os-btn-ghost pointer-events-none">
             <Wallet size={16} />
             {active.name}
           </span>
-        ) : null
+        ) : null}
+        </>
       }
     >
       {flash ? (

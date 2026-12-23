@@ -33,6 +33,7 @@ export type AppModule =
   | "om"
   | "obra"
   | "gastos"
+  | "contabilidad"
   | "solarwin"
   | "inventario"
   | "inteligencia"
@@ -48,6 +49,7 @@ export const APP_MODULES: { id: AppModule; label: string }[] = [
   { id: "om", label: "O&M" },
   { id: "obra", label: "Obra" },
   { id: "gastos", label: "Gastos" },
+  { id: "contabilidad", label: "Contabilidad" },
   { id: "solarwin", label: "Solar win" },
   { id: "archivo", label: "Archivo" },
   { id: "inventario", label: "Inventario" },
@@ -100,6 +102,7 @@ const MODULE_ROLES: Record<AppModule, string[]> = {
     "operaciones",
     "ingenieria",
   ],
+  contabilidad: ["ceo", "gerente", "contabilidad"],
   solarwin: ["ceo", "gerente", "contabilidad", "operaciones"],
   inventario: ["ceo", "gerente", "compras", "ingenieria", "contabilidad"],
   inteligencia: [
@@ -248,6 +251,9 @@ export function moduleFromPath(pathname: string): AppModule | null {
   if (pathname.startsWith("/om")) return "om";
   if (pathname.startsWith("/obra")) return "obra";
   if (pathname.startsWith("/gastos")) return "gastos";
+  if (pathname.startsWith("/contabilidad") || pathname.startsWith("/api/contabilidad")) {
+    return "contabilidad";
+  }
   if (pathname.startsWith("/solarwin")) return "solarwin";
   if (pathname.startsWith("/inventario")) return "inventario";
   if (pathname.startsWith("/inteligencia")) return "inteligencia";
