@@ -272,7 +272,7 @@ function CotizadorEquiposInner() {
   const liveProposal = useMemo(() => {
     if (!hydrated) return null;
     const proposal = buildEquipmentProposal({
-      id: commercialProposalId || "preview",
+      id: "preview",
       issuedAt,
       validUntilDays,
       clientName,
@@ -303,7 +303,6 @@ function CotizadorEquiposInner() {
     return { ...proposal, toggles };
   }, [
     hydrated,
-    commercialProposalId,
     issuedAt,
     validUntilDays,
     clientName,
@@ -540,7 +539,7 @@ function CotizadorEquiposInner() {
     doc?: "quote" | "contrato";
   }) {
     if (!liveProposal) return;
-    const id = commercialProposalId || crypto.randomUUID();
+    const id = crypto.randomUUID();
     const fichas = opts?.fichas ?? datasheetsReleased(toggles);
     const contrato =
       opts?.contrato ??
@@ -554,7 +553,6 @@ function CotizadorEquiposInner() {
       },
     };
     setToggles(nextToggles);
-    setCommercialProposalId(id);
     const proposal = { ...liveProposal, id, toggles: nextToggles };
     saveProposal(proposal);
     setPublishingLink(true);
@@ -575,6 +573,7 @@ function CotizadorEquiposInner() {
     } finally {
       setPublishingLink(false);
     }
+    setCommercialProposalId(id);
     const saved = snapshotCurrent();
     saved.commercialProposalId = id;
     saved.toggles = nextToggles;
@@ -587,14 +586,12 @@ function CotizadorEquiposInner() {
     await navigator.clipboard?.writeText(url).catch(() => undefined);
     setLinkFlash(
       opts?.doc === "contrato"
-        ? "Enlace del contrato copiado. Ábralo, pulse Imprimir / PDF y envíelo al cliente."
+        ? "Enlace nuevo del contrato copiado. El que ya envió no cambia. Envíe este."
         : opts?.contrato !== undefined
           ? contrato
-            ? "Contrato liberado. El botón aparece en el enlace de la cotización."
-            : "Contrato oculto de nuevo en el enlace del cliente."
-          : fichas
-            ? "Enlace copiado. Las fichas ya están visibles."
-            : "Enlace copiado. Las fichas quedan ocultas hasta que las libere."
+            ? "Enlace nuevo con el contrato. El anterior no cambia. Envíe este."
+            : "Enlace nuevo sin el contrato. El anterior no cambia."
+          : "Enlace nuevo copiado. El que ya envió queda igual. Envíe este para que el cliente vea esta versión."
     );
     if (opts?.open !== false) {
       window.open(path, "_blank", "noopener,noreferrer");

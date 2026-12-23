@@ -40,7 +40,18 @@ async function writeProposalFile(proposal: EpcProposal): Promise<void> {
   }
 }
 
+export async function proposalSnapshotExists(id: string): Promise<boolean> {
+  if (!id || id === DEMO_EPC_PROPOSAL.id) return id === DEMO_EPC_PROPOSAL.id;
+  const stored = await readProposalFile(id);
+  return Boolean(stored?.id);
+}
+
 export async function saveProposalServer(proposal: EpcProposal): Promise<void> {
+  if (await proposalSnapshotExists(proposal.id)) {
+    throw new Error(
+      "Ese enlace ya fue enviado y no se modifica. Genere un enlace nuevo para esta versión."
+    );
+  }
   if (process.env.VERCEL && !hasDurableStore()) {
     throw new Error(
       "El enlace comercial no se puede publicar: configure Supabase Storage (NEXT_PUBLIC_SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY)."

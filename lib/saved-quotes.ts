@@ -99,7 +99,7 @@ export interface SavedQuote {
   warranties?: SystemWarranties;
   particularTerms?: ParticularTerm[];
   bonusIds?: string[];
-  /** Enlace comercial ya publicado; las fichas se liberan sobre este mismo id. */
+  /** Último enlace generado. Cada generación queda fija; guardar no lo reescribe. */
   commercialProposalId?: string;
   energyBill?: EnergyBill;
   channel?: "genera" | "aliado";

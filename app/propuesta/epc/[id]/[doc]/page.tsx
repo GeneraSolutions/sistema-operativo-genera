@@ -12,7 +12,6 @@ import { useProposalDoc } from "@/components/deliverables/useProposalDoc";
 import { MissingProposal } from "@/components/proposal/MissingProposal";
 import { cleanParticularTerms } from "@/lib/particular-terms";
 import { contractReleased } from "@/lib/proposal-bonuses";
-import { saveProposal } from "@/lib/proposal-store";
 import { loadSavedQuotes, saveQuoteSnapshot } from "@/lib/saved-quotes";
 import type { EpcProposal, ParticularTerm } from "@/types/proposal";
 
@@ -100,28 +99,17 @@ function ContractWithTerms({ initial }: { initial: EpcProposal }) {
 }
 
 async function persistTerms(proposal: EpcProposal) {
-  try {
-    saveProposal(proposal);
-  } catch {
-    /* quota */
-  }
   const quote = loadSavedQuotes().find(
     (row) => row.commercialProposalId === proposal.id
   );
-  if (quote) {
-    const saved = saveQuoteSnapshot(
-      { ...quote, particularTerms: proposal.particularTerms },
-      { replaceLines: false }
-    );
-    void fetch("/api/archivo", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ quote: saved }),
-    }).catch(() => undefined);
-  }
-  await fetch("/api/propuestas", {
+  if (!quote) return;
+  const saved = saveQuoteSnapshot(
+    { ...quote, particularTerms: proposal.particularTerms },
+    { replaceLines: false }
+  );
+  void fetch("/api/archivo", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(proposal),
+    body: JSON.stringify({ quote: saved }),
   }).catch(() => undefined);
 }

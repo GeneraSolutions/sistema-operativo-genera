@@ -1086,7 +1086,7 @@ function CotizadorInner() {
     doc?: "quote" | "contrato";
   }) {
     if (!liveProposal) return;
-    const id = commercialProposalId || crypto.randomUUID();
+    const id = crypto.randomUUID();
     const fichas =
       opts?.fichas ??
       (Boolean(commercialProposalId) && datasheetsReleased(toggles));
@@ -1102,7 +1102,6 @@ function CotizadorInner() {
       },
     };
     setToggles(nextToggles);
-    setCommercialProposalId(id);
     const proposal = { ...liveProposal, id, toggles: nextToggles };
     saveProposal(proposal);
     setPublishingLink(true);
@@ -1126,6 +1125,7 @@ function CotizadorInner() {
     } finally {
       setPublishingLink(false);
     }
+    setCommercialProposalId(id);
     const saved = snapshotCurrent();
     saved.commercialProposalId = id;
     saved.toggles = nextToggles;
@@ -1139,23 +1139,21 @@ function CotizadorInner() {
     if (opts?.open !== false) {
       setLinkFlash(
         opts?.doc === "contrato"
-          ? "Enlace del contrato copiado. Ábralo, pulse Imprimir / PDF y envíelo al cliente."
-          : fichas
-            ? "Enlace copiado. Las fichas técnicas ya están visibles para el cliente."
-            : "Enlace copiado. Las fichas técnicas quedan ocultas hasta que las libere."
+          ? "Enlace nuevo del contrato copiado. El que ya envió no cambia. Envíe este."
+          : "Enlace nuevo copiado. El que ya envió queda igual. Envíe este para que el cliente vea esta versión."
       );
       window.open(url, "_blank", "noopener,noreferrer");
     } else if (opts?.contrato !== undefined) {
       setLinkFlash(
         contrato
-          ? "Contrato liberado. El botón aparece en el enlace de la cotización."
-          : "Contrato oculto de nuevo en el enlace del cliente."
+          ? "Enlace nuevo con el contrato. El anterior no cambia. Envíe este."
+          : "Enlace nuevo sin el contrato. El anterior no cambia."
       );
     } else {
       setLinkFlash(
         fichas
-          ? "Fichas técnicas liberadas. El cliente las abre en el mismo enlace de la cotización."
-          : "Fichas técnicas ocultas de nuevo en el enlace del cliente."
+          ? "Enlace nuevo con fichas técnicas. El anterior no cambia. Envíe este."
+          : "Enlace nuevo sin fichas técnicas. El anterior no cambia."
       );
     }
     window.setTimeout(() => setLinkFlash(""), 4500);
@@ -4376,8 +4374,9 @@ function CotizadorInner() {
             )}
           </dl>
           <p className="os-page-intro print:hidden text-sm text-[#4d5c55]">
-            Esta es la hoja que abre el cliente. Lo que cambias a la izquierda se
-            refleja aquí. El enlace comercial abre esta misma página.
+            Esta vista es el borrador de trabajo. El enlace que ya envió queda
+            como estaba. Para que el cliente vea esta versión, genere el enlace
+            otra vez y envíe ese.
           </p>
           <section
             id="propuesta-comercial"
@@ -4457,9 +4456,8 @@ function CotizadorInner() {
             </button>
           </div>
           <p className="os-page-intro text-center text-xs leading-5 text-[#6d7c74] print:hidden">
-            Al enviar la cotización el cliente no ve fichas ni contrato. Cuando
-            haya anticipo o cierre, pulse Liberar fichas o Liberar contrato: el
-            botón aparece en el mismo enlace.
+            Cada enlace queda fijo. Liberar fichas o contrato genera otro
+            enlace: hay que enviarlo. El que ya salió no cambia.
           </p>
           {commercialProposalId ? (
             <p className="text-center text-xs leading-5 text-[#6d7c74] print:hidden">

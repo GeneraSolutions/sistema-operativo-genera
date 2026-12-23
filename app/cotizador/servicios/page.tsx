@@ -438,7 +438,7 @@ function CotizadorServiciosInner() {
   const liveProposal = useMemo(() => {
     if (!hydrated) return null;
     const proposal = buildServiceProposal({
-      id: commercialProposalId || "preview",
+      id: "preview",
       issuedAt,
       validUntilDays,
       clientName,
@@ -470,7 +470,6 @@ function CotizadorServiciosInner() {
     return { ...proposal, toggles };
   }, [
     hydrated,
-    commercialProposalId,
     issuedAt,
     validUntilDays,
     clientName,
@@ -726,7 +725,7 @@ function CotizadorServiciosInner() {
     doc?: "quote" | "contrato";
   }) {
     if (!liveProposal) return;
-    const id = commercialProposalId || crypto.randomUUID();
+    const id = crypto.randomUUID();
     const fichas = opts?.fichas ?? datasheetsReleased(toggles);
     const contrato =
       opts?.contrato ??
@@ -740,7 +739,6 @@ function CotizadorServiciosInner() {
       },
     };
     setToggles(nextToggles);
-    setCommercialProposalId(id);
     const proposal = { ...liveProposal, id, toggles: nextToggles };
     saveProposal(proposal);
     setPublishingLink(true);
@@ -761,6 +759,7 @@ function CotizadorServiciosInner() {
     } finally {
       setPublishingLink(false);
     }
+    setCommercialProposalId(id);
     const saved = snapshotCurrent();
     saved.commercialProposalId = id;
     saved.toggles = nextToggles;
@@ -774,8 +773,8 @@ function CotizadorServiciosInner() {
     );
     setLinkFlash(
       opts?.doc === "contrato"
-        ? "Enlace del contrato copiado."
-        : "Enlace copiado."
+        ? "Enlace nuevo del contrato copiado. El que ya envió no cambia. Envíe este."
+        : "Enlace nuevo copiado. El que ya envió queda igual. Envíe este para que el cliente vea esta versión."
     );
     if (opts?.open !== false) {
       window.open(path, "_blank", "noopener,noreferrer");

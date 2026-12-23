@@ -490,7 +490,7 @@ function KitsInner() {
 
   async function shareWithClient() {
     if (!proposal || !draft) return;
-    const id = commercialProposalId || crypto.randomUUID();
+    const id = crypto.randomUUID();
     setPublishing(true);
     try {
       const body = { ...proposal, id };
@@ -510,7 +510,9 @@ function KitsInner() {
       const url = `${window.location.origin}/propuesta/epc/${id}`;
       await navigator.clipboard?.writeText(url).catch(() => undefined);
       await saveQuote({ publishedId: id, quiet: true });
-      setFlash("Enlace copiado. Envíelo por WhatsApp o péguelo al cliente.");
+      setFlash(
+        "Enlace nuevo copiado. El que ya envió queda igual. Envíe este para que el cliente vea esta versión."
+      );
       window.setTimeout(() => setFlash(""), 5000);
     } catch {
       setFlash("Sin conexión para publicar el enlace.");

@@ -20,7 +20,10 @@ export function ClientQuoteShare({ proposalId }: { proposalId: string }) {
     <div className="mt-3 rounded-xl border border-[#d7e4dc] bg-[#f7fbf8] p-3">
       <p className="text-sm font-semibold">Enlace para el cliente</p>
       <p className="mt-1 text-xs leading-5 text-[#4d5c55]">
-        Quien lo abra ve la cotización, sin entrar al sistema.
+        Quien lo abra ve esta cotización, sin entrar al sistema. Este enlace
+        queda fijo: guardar cambios o una cotización nueva no lo modifica.
+        Para que el cliente vea otra versión, genere el enlace otra vez y
+        envíe ese.
       </p>
       <input
         readOnly
