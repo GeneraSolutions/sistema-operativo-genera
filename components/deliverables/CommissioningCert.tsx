@@ -95,7 +95,10 @@ export function CommissioningCert({ proposal: p }: { proposal: EpcProposal }) {
               ["Titular", p.clientName],
               ["Ubicación", p.clientCity],
               ["Potencia DC instalada", `${num.format(p.systemKwp)} kWp`],
-              ["Potencia AC inversor", `${num.format(p.inverterKwAc)} kW`],
+              [
+                "Potencia AC inversor",
+                p.inverterSpec && !p.inverterKwAc ? "—" : `${num.format(p.inverterKwAc)} kW`,
+              ],
               ["Módulos", `${p.panelCount} × ${p.panelWatts} W · ${p.panelLabel}`],
               ["Inversor", p.inverterLabel],
               [

@@ -107,8 +107,10 @@ export function CommercialContract({
             El Cliente adquiere de Genera Solutions SAS el suministro,
             instalación y puesta en marcha de un sistema solar fotovoltaico de{" "}
             {num.format(p.systemKwp)} kWp, según la cotización anexa:{" "}
-            {p.panelCount} módulos {p.panelLabel}; inversor {p.inverterLabel} (
-            {num.format(p.inverterKwAc)} kW AC)
+            {p.panelCount} módulos {p.panelLabel}; inversor {p.inverterLabel}
+            {p.inverterSpec && !p.inverterKwAc
+              ? ""
+              : ` (${num.format(p.inverterKwAc)} kW AC)`}
             {p.includeBattery ? `; almacenamiento ${p.batteryLabel}` : ""}.
             Montaje: {p.mountLabel}. El alcance técnico es el de las categorías
             comerciales de esa oferta.

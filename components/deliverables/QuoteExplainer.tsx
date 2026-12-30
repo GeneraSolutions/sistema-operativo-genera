@@ -74,7 +74,11 @@ export function QuoteExplainer({ proposal: p }: { proposal: EpcProposal }) {
         <Stat
           label="Capacidad del sistema"
           value={`${num.format(p.systemKwp)} kWp`}
-          hint={`${p.panelCount} módulos · ${p.inverterKwAc} kW AC`}
+          hint={
+            p.inverterSpec && !p.inverterKwAc
+              ? `${p.panelCount} módulos`
+              : `${p.panelCount} módulos · ${p.inverterKwAc} kW AC`
+          }
         />
         <Stat
           label="Ahorro energético año 1"

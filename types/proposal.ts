@@ -138,6 +138,8 @@ export interface EpcProposal {
   systemKwp: number;
   inverterKwAc: number;
   inverterLabel: string;
+  /** Ej. "1 inversor de 30 kW". Falta en propuestas anteriores. */
+  inverterSpec?: string;
   panelCount: number;
   panelWatts: number;
   panelLabel: string;

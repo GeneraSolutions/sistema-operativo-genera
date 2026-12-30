@@ -36,7 +36,11 @@ export function UserManual({ proposal: p }: { proposal: EpcProposal }) {
               <Row k="Cliente" v={p.clientName} />
               <Row k="Sitio" v={`${p.clientCity} · ${p.mountLabel}`} />
               <Row k="Potencia DC" v={`${num.format(p.systemKwp)} kWp`} />
-              <Row k="Inversor" v={`${p.inverterKwAc} kW AC · ${p.inverterLabel}`} />
+              <Row k="Inversor" v={
+                  p.inverterSpec && !p.inverterKwAc
+                    ? p.inverterLabel
+                    : `${p.inverterKwAc} kW AC · ${p.inverterLabel}`
+                } />
               <Row k="Módulos" v={`${p.panelCount} × ${p.panelWatts} W · ${p.panelLabel}`} />
               {p.includeBattery ? (
                 <Row k="Batería" v={`${p.batteryKwh} kWh · ${p.batteryLabel}`} />

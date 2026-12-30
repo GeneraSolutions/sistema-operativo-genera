@@ -23,6 +23,8 @@ const cop = new Intl.NumberFormat("es-CO", {
   maximumFractionDigits: 0,
 });
 
+import { formatSpec } from "@/lib/equipment-specs";
+
 const num = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 });
 
 function formatProposalDate(iso: string) {
@@ -261,12 +263,16 @@ export function EpcProposalClassic({
               badge="Capacidad total"
               badgeClass="text-amber-300"
               value={`${num.format(p.systemKwp)} kWp`}
-              hint={`${num.format(p.inverterKwAc)} kW AC (inversores)`}
+              hint={
+                p.inverterSpec && !p.inverterKwAc
+                  ? "Potencia instalada en paneles"
+                  : `${num.format(p.inverterKwAc)} kW AC (inversores)`
+              }
             />
             <SpecCard
               badge="Inversores"
               badgeClass="text-sky-300"
-              value={`1 × ${num.format(p.inverterKwAc)} kW`}
+              value={p.inverterSpec || `1 × ${num.format(p.inverterKwAc)} kW`}
               hint={p.inverterLabel}
             />
             <SpecCard
@@ -278,7 +284,15 @@ export function EpcProposalClassic({
             <SpecCard
               badge="Baterías"
               badgeClass="text-violet-300"
-              value={p.includeBattery ? `${p.batteryKwh} kWh` : "No incluida"}
+              value={
+                !p.includeBattery
+                  ? "No incluida"
+                  : !p.inverterSpec
+                    ? `${p.batteryKwh} kWh`
+                    : p.batteryKwh > 0
+                      ? `${formatSpec(p.batteryKwh)} kWh`
+                      : "Incluida"
+              }
               hint={p.includeBattery ? p.batteryLabel : "Solo autoconsumo / red"}
             />
             {p.toggles.showPricePerKwp && p.systemKwp > 0 ? (

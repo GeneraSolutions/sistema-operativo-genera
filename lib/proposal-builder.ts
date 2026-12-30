@@ -1,6 +1,11 @@
 import { bonusesFromIds } from "@/lib/proposal-bonuses";
 import { buildMonthlyEnergy } from "@/lib/monthly-energy";
 import { buildPaymentSchedule, type PaymentInput } from "@/lib/payment-schedule";
+import {
+  formatSpec,
+  type EquipmentSpec,
+  type SystemEquipmentSpecs,
+} from "@/lib/equipment-specs";
 import type { QuoteBreakdown, QuoteEquipmentSelection } from "@/lib/quote-engine";
 import { cloneWarranties, type SystemWarranties } from "@/lib/warranties";
 import type { ClientIdType } from "@/lib/client-party";
@@ -61,6 +66,8 @@ export interface BuildProposalInput {
   ideamDistanceKm?: number;
   quote: QuoteBreakdown;
   selection: QuoteEquipmentSelection;
+  /** Inversores y baterías elegidos en las líneas de la cotización. */
+  equipment: SystemEquipmentSpecs;
   toggles: ProposalToggles;
   applyLey1715: boolean;
   warranties?: SystemWarranties;
@@ -88,7 +95,6 @@ export function buildEpcProposal(input: BuildProposalInput): EpcProposal {
     quote,
     selection,
     systemKwp,
-    includeBattery,
     batteryKwh,
     energyTariffCOP,
     applyLey1715,
@@ -96,13 +102,10 @@ export function buildEpcProposal(input: BuildProposalInput): EpcProposal {
   } = input;
 
   const panelWatts = selection.panel?.capacity ?? 570;
-  const inverterKw = (selection.inverter?.capacity ?? 0) * quote.inverterCount;
-  const inverterKwAc = inverterKw || Math.round(systemKwp);
-  const batteryTotalKwh = includeBattery
-    ? Math.round(
-        (selection.battery?.capacity ?? batteryKwh) * Math.max(quote.batteryCount, 1)
-      )
-    : 0;
+  const { equipment } = input;
+  const inverterKwAc = equipment.inverterKw;
+  const includeBattery = equipment.batteryCount > 0;
+  const batteryTotalKwh = includeBattery ? equipment.batteryKwh || batteryKwh || 0 : 0;
 
   const ivaCOP = quote.ivaCOP;
   const subtotalCOP = quote.saleSubtotalCOP;
@@ -152,17 +155,15 @@ export function buildEpcProposal(input: BuildProposalInput): EpcProposal {
   const panelLabel = selection.panel
     ? `${selection.panel.brand} · ${selection.panel.model}`
     : "Módulos FV catálogo Genera Solutions SAS";
-  const inverterLabel = selection.inverter
-    ? `${selection.inverter.model}`
-    : "Inversor catálogo Genera Solutions SAS";
-  const batteryLabel = selection.battery
-    ? `${selection.battery.brand} · ${selection.battery.model}`
-    : "BESS catálogo Genera Solutions SAS";
+  const inverterLabel = equipment.inverters.map((e) => e.label).join(" + ") || "Sin inversor";
+  const batteryLabel = equipment.batteries.map((e) => e.label).join(" + ") || "Sin baterías";
+  const batteryList = (sep: string) =>
+    equipment.batteries.map((e) => `${e.qty}${sep}${e.label}`).join(" + ");
 
   const bundles = buildBundles({
     includeBattery,
-    batteryCount: quote.batteryCount,
-    batteryLabel,
+    batteryList: batteryList("× "),
+    batteryDetail: batteryList(" × "),
     panelLabel,
     panelWatts,
     moduleCount: quote.moduleCount,
@@ -172,7 +173,7 @@ export function buildEpcProposal(input: BuildProposalInput): EpcProposal {
     mountCopy: MOUNT_COPY[input.mount],
   });
 
-  const commercialLines = buildCommercialLines(input, inverterKwAc, batteryTotalKwh);
+  const commercialLines = buildCommercialLines(input, equipment, batteryTotalKwh);
 
   return {
     id: input.id ?? crypto.randomUUID(),
@@ -204,6 +205,7 @@ export function buildEpcProposal(input: BuildProposalInput): EpcProposal {
     systemKwp,
     inverterKwAc,
     inverterLabel,
+    inverterSpec: equipment.inverterText,
     panelCount: quote.moduleCount,
     panelWatts,
     panelLabel,
@@ -249,18 +251,14 @@ export function buildEpcProposal(input: BuildProposalInput): EpcProposal {
     toggles,
     warranties: cloneWarranties(input.warranties),
     particularTerms: cleanParticularTerms(input.particularTerms),
-    datasheets: buildDatasheets(selection, includeBattery),
+    datasheets: buildDatasheets(selection, [...equipment.inverters, ...equipment.batteries]),
   };
 }
 
-function buildDatasheets(
-  selection: QuoteEquipmentSelection,
-  includeBattery: boolean
-) {
+function buildDatasheets(selection: QuoteEquipmentSelection, equipment: EquipmentSpec[]) {
   const items = [
     selection.panel,
-    selection.inverter,
-    includeBattery ? selection.battery : null,
+    ...equipment.map((e) => e.item),
     selection.structure,
     selection.cabling,
     selection.protectionDc,
@@ -278,8 +276,8 @@ function buildDatasheets(
 
 function buildBundles(opts: {
   includeBattery: boolean;
-  batteryCount: number;
-  batteryLabel: string;
+  batteryList: string;
+  batteryDetail: string;
   panelLabel: string;
   panelWatts: number;
   moduleCount: number;
@@ -306,10 +304,10 @@ function buildBundles(opts: {
       index: 3,
       title: "Almacenamiento",
       description: opts.includeBattery
-        ? `Baterías LiFePO4 incluidas: ${opts.batteryCount}× ${opts.batteryLabel}. Respaldo nocturno y mayor autoconsumo.`
+        ? `Baterías LiFePO4 incluidas: ${opts.batteryList}. Respaldo nocturno y mayor autoconsumo.`
         : "Sin banco de baterías en este alcance. El sistema opera en autoconsumo e inyección de excedentes.",
       detail: opts.includeBattery
-        ? `${opts.batteryCount} × ${opts.batteryLabel}`
+        ? opts.batteryDetail
         : undefined,
       accent: "#c084fc",
     },
@@ -351,22 +349,22 @@ function buildBundles(opts: {
 
 function buildCommercialLines(
   input: BuildProposalInput,
-  inverterKwAc: number,
+  equipment: SystemEquipmentSpecs,
   batteryKwh: number
 ): CommercialLine[] {
-  const { quote, selection, includeBattery } = input;
-  const inv = selection.inverter;
+  const { quote, selection } = input;
   const panel = selection.panel;
-  const bat = selection.battery;
+  const list = (rows: EquipmentSpec[]) => rows.map((e) => `${e.qty}× ${e.label}`).join(" + ");
+  const inverterKwAc = equipment.inverterKw;
 
   return [
     {
       index: 1,
       title: "Sistema de Inversión y Conversión",
-      description: inv
-        ? `${quote.inverterCount}× ${inv.model} · ${inverterKwAc} kW AC`
-        : `${quote.inverterCount} inversor(es) · ${inverterKwAc} kW AC`,
-      qty: quote.inverterCount,
+      description: equipment.inverterCount
+        ? `${list(equipment.inverters)}${inverterKwAc > 0 ? ` · ${formatSpec(inverterKwAc)} kW AC` : ""}`
+        : "No incluido en este alcance",
+      qty: equipment.inverterCount,
     },
     {
       index: 2,
@@ -379,10 +377,10 @@ function buildCommercialLines(
     {
       index: 3,
       title: "Sistema de Almacenamiento de Energía",
-      description: includeBattery && bat
-        ? `${quote.batteryCount}× ${bat.brand} · ${bat.model} · ${batteryKwh} kWh total`
+      description: equipment.batteryCount
+        ? `${list(equipment.batteries)}${batteryKwh > 0 ? ` · ${formatSpec(batteryKwh)} kWh total` : ""}`
         : "No incluido en este alcance",
-      qty: includeBattery ? Math.max(quote.batteryCount, 1) : 0,
+      qty: equipment.batteryCount,
     },
     {
       index: 4,

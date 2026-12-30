@@ -97,6 +97,7 @@ import { FINANCED_MONTH_OPTIONS } from "@/lib/payment-schedule";
 import { ContractCedulaCheck } from "@/components/deliverables/ContractCedulaCheck";
 import { ParticularTermsEditor } from "@/components/deliverables/ParticularTermsEditor";
 import { buildEpcProposal } from "@/lib/proposal-builder";
+import { formatSpec, isBatteryLine, systemEquipmentSpecs } from "@/lib/equipment-specs";
 import { ColombiaSolarFinancials } from "@/types/financials";
 import { saveProposal } from "@/lib/proposal-store";
 import {
@@ -432,6 +433,11 @@ function CotizadorInner() {
     }),
     [quoteLines]
   );
+  const equipmentSpecs = useMemo(
+    () => systemEquipmentSpecs(quoteLines, catalog),
+    [quoteLines, catalog]
+  );
+  const hasBatteries = equipmentSpecs.batteryCount > 0;
   quoteLinesRef.current = quoteLines;
 
   const liveSuggested = useMemo(
@@ -729,6 +735,7 @@ function CotizadorInner() {
       ideamDistanceKm: irradiance?.distanceKm,
       quote,
       selection,
+      equipment: equipmentSpecs,
       toggles,
       applyLey1715,
       warranties,
@@ -782,6 +789,7 @@ function CotizadorInner() {
     irradiance,
     quote,
     selection,
+    equipmentSpecs,
     toggles,
     applyLey1715,
     warranties,
@@ -1678,18 +1686,19 @@ function CotizadorInner() {
   function toggleBattery(on: boolean) {
     setIncludeBattery(on);
     setQuoteLines((lines) => {
-      const hasBat = lines.some((l) => l.key === "battery");
-      if (on && !hasBat) {
-        const bat = getDefaultsByCategory(inventory).battery;
-        if (!bat) return lines;
-        const n = Math.max(
-          1,
-          Math.ceil(batteryKwh / Math.max(bat.capacity ?? 5, 0.1))
-        );
-        return [...lines, lineFromItem("battery", bat, n)];
-      }
-      if (!on && hasBat) return lines.filter((l) => l.key !== "battery");
-      return lines;
+      if (!on) return lines.filter((l) => !isBatteryLine(l, catalog));
+      const idle = lines.find((l) => l.key === "battery");
+      const bat =
+        (idle && catalog.find((i) => i.id === idle.itemId)) ||
+        getDefaultsByCategory(inventory).battery;
+      if (!bat) return lines;
+      const n = Math.max(
+        1,
+        Math.ceil(batteryKwh / Math.max(bat.capacity ?? 5, 0.1))
+      );
+      return idle
+        ? lines.map((l) => (l === idle ? { ...l, qty: n } : l))
+        : [...lines, lineFromItem("battery", bat, n)];
     });
   }
 
@@ -2473,12 +2482,24 @@ function CotizadorInner() {
                 <label className="flex items-center gap-2 text-sm font-medium">
                   <input
                     type="checkbox"
-                    checked={includeBattery}
+                    checked={hasBatteries}
                     onChange={(e) => toggleBattery(e.target.checked)}
                   />
                   Incluir BESS (baterías de litio)
                 </label>
-                {includeBattery ? (
+                {hasBatteries && equipmentSpecs.batteryKwh > 0 ? (
+                  <p className="mt-2 text-sm">
+                    <span className="font-semibold">
+                      {formatSpec(equipmentSpecs.batteryKwh)} kWh en total
+                    </span>
+                    <span className="mt-0.5 block text-xs text-[#6d7c74]">
+                      {equipmentSpecs.batteries
+                        .map((b) => `${b.qty} × ${formatSpec(b.rating)} kWh`)
+                        .join(" + ")}
+                      . Para cambiarlo, ajuste la cantidad o el modelo en Equipos y cantidades.
+                    </span>
+                  </p>
+                ) : hasBatteries ? (
                   <label className="mt-2 block text-sm">
                     <span className="mb-1 block">Capacidad BESS (kWh)</span>
                     <input
@@ -2726,7 +2747,7 @@ function CotizadorInner() {
 
           <QuoteFold
             title="Equipos y cantidades"
-            summary={`${qty.panels} paneles · ${qty.inverters} inversor(es)`}
+            summary={`${qty.panels} paneles · ${equipmentSpecs.inverterCount} inversor(es)`}
             step={2}
             open={openFolds.equipos}
             onToggle={() =>

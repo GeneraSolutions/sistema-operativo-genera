@@ -26,6 +26,8 @@ const cop = new Intl.NumberFormat("es-CO", {
   maximumFractionDigits: 0,
 });
 
+import { formatSpec } from "@/lib/equipment-specs";
+
 const num = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 });
 
 const MODEL_KEY = "genera-quote-model";
@@ -318,12 +320,20 @@ export function EpcProposalView({
                   </li>
                   <li>
                     <span>Inversor</span>
-                    <b>1 × {num.format(p.inverterKwAc)} kW</b>
+                    <b>{p.inverterSpec || `1 × ${num.format(p.inverterKwAc)} kW`}</b>
                     <em>{p.inverterLabel}</em>
                   </li>
                   <li>
                     <span>Baterías</span>
-                    <b>{p.includeBattery ? `${p.batteryKwh} kWh` : "No incluida"}</b>
+                    <b>
+                      {!p.includeBattery
+                        ? "No incluida"
+                        : !p.inverterSpec
+                          ? `${p.batteryKwh} kWh`
+                          : p.batteryKwh > 0
+                            ? `${formatSpec(p.batteryKwh)} kWh`
+                            : "Incluida"}
+                    </b>
                     <em>{p.includeBattery ? p.batteryLabel : "Solo autoconsumo / red"}</em>
                   </li>
                 </ul>
