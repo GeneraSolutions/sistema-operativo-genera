@@ -30,6 +30,7 @@ import {
   saveTrm,
   usdToCop,
 } from "@/lib/inventory";
+import { SETTINGS_SYNCED_EVENT } from "@/lib/shared-settings-sync";
 import { normalizeSearch } from "@/lib/os-command";
 import { getPriceHistory, recordPrice } from "@/lib/price-history";
 import { saleUnitCOP } from "@/lib/pricing";
@@ -133,12 +134,17 @@ export default function InventarioPage() {
   const CATEGORIES = allCategoryIds(customCats);
 
   useEffect(() => {
-    const inv = loadInventory();
-    const t = loadTrm();
-    setItems(inv);
-    setTrm(t);
-    setTrmInput(String(t.trm));
-    setCustomCats(loadCustomCategories());
+    const read = () => {
+      const inv = loadInventory();
+      const t = loadTrm();
+      setItems(inv);
+      setTrm(t);
+      setTrmInput(String(t.trm));
+      setCustomCats(loadCustomCategories());
+    };
+    read();
+    window.addEventListener(SETTINGS_SYNCED_EVENT, read);
+    return () => window.removeEventListener(SETTINGS_SYNCED_EVENT, read);
   }, []);
 
   useEffect(() => {

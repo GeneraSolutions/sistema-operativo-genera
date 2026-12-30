@@ -1,4 +1,4 @@
-import { loadTaxConfig } from "@/lib/colombia-tax";
+import { taxConfigForQuote } from "@/lib/colombia-tax";
 import { getDatasheetFile } from "@/lib/datasheets";
 import { categoryLabel, loadInventory } from "@/lib/inventory";
 import type { ObraJob } from "@/lib/obra";
@@ -10,6 +10,7 @@ import {
 import {
   loadSavedQuotes,
   resolveQuoteLines,
+  withQuoteCatalog,
   type SavedQuote,
 } from "@/lib/saved-quotes";
 import { getSavedVisit } from "@/lib/saved-visits";
@@ -80,10 +81,10 @@ function findItem(items: InventoryItem[], id?: string) {
 }
 
 export async function buildUpmePack(job: ObraJob): Promise<UpmePack> {
-  const items = loadInventory();
   const quote = job.quoteId
     ? loadSavedQuotes().find((q) => q.id === job.quoteId)
     : undefined;
+  const items = withQuoteCatalog(loadInventory(), quote?.catalogItems);
   const visit = job.visitId ? getSavedVisit(job.visitId)?.visit : undefined;
 
   const lines = quote ? resolveQuoteLines(quote) ?? quote.quoteLines ?? [] : [];
@@ -155,7 +156,7 @@ export async function buildUpmePack(job: ObraJob): Promise<UpmePack> {
       targetNetProfitCOP: quote.targetNetProfitCOP ?? 0,
       clientWithholds: quote.clientWithholds ?? true,
       clientGranContribuyente: quote.clientGranContribuyente ?? false,
-      taxConfig: loadTaxConfig(),
+      taxConfig: taxConfigForQuote(quote),
       engAddons: quote.engAddons,
       applyLey1715,
       addonMarginPercent: quote.laborMarginPercent ?? 25,

@@ -4,6 +4,9 @@
  * son retenciones de caja, no un impuesto extra sobre la utilidad.
  */
 
+import { safeSet } from "@/lib/safe-storage";
+import { queueSettings, stamped } from "@/lib/shared-settings-queue";
+
 export type ArlClass = "I" | "II" | "III" | "IV" | "V";
 
 export interface ColombiaTaxConfig {
@@ -93,8 +96,19 @@ export function loadTaxConfig(): ColombiaTaxConfig {
   }
 }
 
+export function writeTaxConfigLocal(config: ColombiaTaxConfig): void {
+  safeSet(TAX_KEY, JSON.stringify(config));
+}
+
+/** Valores base para cotizaciones nuevas, compartidos entre equipos. */
 export function saveTaxConfig(config: ColombiaTaxConfig): void {
-  localStorage.setItem(TAX_KEY, JSON.stringify(config));
+  writeTaxConfigLocal(config);
+  queueSettings({ tax: stamped(config) });
+}
+
+/** Impuestos de una cotización; las antiguas usan los valores base. */
+export function taxConfigForQuote(quote?: { taxConfig?: ColombiaTaxConfig } | null): ColombiaTaxConfig {
+  return quote?.taxConfig ? { ...DEFAULT_TAX_CONFIG, ...quote.taxConfig } : loadTaxConfig();
 }
 
 export function applyCityPreset(

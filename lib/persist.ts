@@ -80,6 +80,19 @@ async function kvCommand(cmd: unknown[]): Promise<unknown> {
   return data.result;
 }
 
+/** Como persistGet, pero un fallo de lectura lanza error en vez de parecer vacío. */
+export async function persistGetStrict<T>(key: string): Promise<T | null> {
+  if (hasSupabaseStore()) {
+    try {
+      return await storageGetJson<T>(objectPath(key), true);
+    } catch {
+      await new Promise((r) => setTimeout(r, 400));
+      return storageGetJson<T>(objectPath(key), true);
+    }
+  }
+  return persistGet<T>(key);
+}
+
 export async function persistGet<T>(key: string): Promise<T | null> {
   if (hasSupabaseStore()) {
     try {

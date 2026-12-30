@@ -10,12 +10,10 @@ import {
   mergeGastoBundle,
   type CompraGasto,
 } from "@/lib/gastos";
+import { syncQuotes } from "@/lib/quote-sync";
 import {
   loadSavedQuotes,
-  mergeQuotes,
-  putQuoteLines,
   quoteDeskPath,
-  saveQuoteSnapshot,
   type SavedQuote,
 } from "@/lib/saved-quotes";
 import {
@@ -124,6 +122,7 @@ export default function ContabilidadPage() {
     const local = loadContabilidad();
     setBundle(local);
     setQuotes(loadSavedQuotes());
+    void syncQuotes().then((list) => list && setQuotes(list));
     setCompras(loadCompras());
     const first = loadGastoBundle().projects[0]?.id || "";
     setProjectId(first);
@@ -147,18 +146,6 @@ export default function ContabilidadPage() {
           applyGastoBundle(gastos);
           setCompras(gastos.compras);
           if (!projectId && gastos.projects[0]) setProjectId(gastos.projects[0].id);
-        }
-        if (archivo?.quotes) {
-          const nextQuotes = mergeQuotes(loadSavedQuotes(), archivo.quotes);
-          nextQuotes.forEach((q) => {
-            try {
-              saveQuoteSnapshot(q, { replaceLines: false });
-              if (q.quoteLines?.length) putQuoteLines(q.id, q.quoteLines);
-            } catch {
-              /* quota */
-            }
-          });
-          setQuotes(nextQuotes);
         }
       })
       .catch(() => undefined);

@@ -6,6 +6,8 @@ import type {
 } from "@/types/inventory";
 import { BUILTIN_CATEGORIES, CATEGORY_LABELS } from "@/types/inventory";
 import { SEED_INVENTORY } from "@/lib/catalog-seed";
+import { safeSet } from "@/lib/safe-storage";
+import { diffById, queueSettings, stamped } from "@/lib/shared-settings-queue";
 
 export { SEED_INVENTORY };
 
@@ -77,7 +79,7 @@ export function loadInventory(): InventoryItem[] {
       if (Array.isArray(parsed) && parsed.length > 0) {
         const merged = mergeWithSeed(parsed);
         // Nuevos del catálogo oficial (p. ej. GoodWe) entran sin borrar lo que ya tiene.
-        if (merged.length !== parsed.length) saveInventory(merged);
+        if (merged.length !== parsed.length) writeInventoryLocal(merged);
         return merged;
       }
     }
@@ -85,7 +87,7 @@ export function loadInventory(): InventoryItem[] {
     if (legacy) {
       const parsed = JSON.parse(legacy) as InventoryItem[];
       const merged = mergeWithSeed(Array.isArray(parsed) ? parsed : []);
-      saveInventory(merged);
+      writeInventoryLocal(merged);
       return merged;
     }
     return SEED_INVENTORY.map(normalizeItem);
@@ -94,9 +96,15 @@ export function loadInventory(): InventoryItem[] {
   }
 }
 
+export function writeInventoryLocal(items: InventoryItem[]): void {
+  safeSet(INVENTORY_KEY, JSON.stringify(items));
+}
+
 export function saveInventory(items: InventoryItem[]): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(INVENTORY_KEY, JSON.stringify(items));
+  const changes = diffById(loadInventory(), items.map(normalizeItem));
+  writeInventoryLocal(items);
+  queueSettings({ inventory: changes });
 }
 
 export function restoreOfficialCatalog(): InventoryItem[] {
@@ -116,9 +124,15 @@ export function loadCustomCategories(): CustomCategory[] {
   }
 }
 
+export function writeCustomCategoriesLocal(cats: CustomCategory[]): void {
+  safeSet(CUSTOM_CAT_KEY, JSON.stringify(cats));
+}
+
 export function saveCustomCategories(cats: CustomCategory[]): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(CUSTOM_CAT_KEY, JSON.stringify(cats));
+  const changes = diffById(loadCustomCategories(), cats);
+  writeCustomCategoriesLocal(cats);
+  queueSettings({ categories: changes });
 }
 
 export function allCategoryIds(custom: CustomCategory[] = []): string[] {
@@ -149,9 +163,14 @@ export function loadTrm(): TrmConfig {
   }
 }
 
+export function writeTrmLocal(config: TrmConfig): void {
+  safeSet(TRM_KEY, JSON.stringify(config));
+}
+
 export function saveTrm(config: TrmConfig): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(TRM_KEY, JSON.stringify(config));
+  writeTrmLocal(config);
+  queueSettings({ trm: stamped(config) });
 }
 
 export function usdToCop(usd: number, trm: number): number {

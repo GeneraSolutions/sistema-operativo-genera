@@ -1,89 +1,154 @@
-import type { SavedQuote } from "@/lib/saved-quotes";
+import { withoutBillPhotos } from "@/lib/quote-media";
+import {
+  safeGet,
+  safeGetJson,
+  safeRemove,
+  safeSet,
+  sessionGet,
+  sessionRemove,
+  sessionSet,
+} from "@/lib/safe-storage";
+import { stashBillPhotos, type SavedQuote } from "@/lib/saved-quotes";
 
 /**
- * Borrador automático del cotizador: se guarda solo mientras se trabaja y se
- * recupera si la pantalla se recarga o falla. No reemplaza "Guardar cotización".
+ * Borradores automáticos del cotizador, uno por cotización. Solo existen
+ * mientras hay cambios sin guardar. No reemplazan "Guardar cotización".
  */
-const KEY = "genera.cotizador.draft.v1";
-const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const KEY = "genera.cotizador.drafts.v2";
+const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_DRAFTS = 12;
+const LEGACY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-export type QuoteDraftDesk = "epc" | "servicios" | "equipos";
+export type QuoteDraftDesk = "epc" | "servicios" | "equipos" | "kits";
 
-function draftKey(desk: QuoteDraftDesk = "epc") {
-  if (desk === "servicios") return "genera.cotizador.servicios.draft.v1";
-  if (desk === "equipos") return "genera.cotizador.equipos.draft.v1";
-  return KEY;
-}
+const LEGACY_KEYS: [QuoteDraftDesk, string][] = [
+  ["epc", "genera.cotizador.draft.v1"],
+  ["servicios", "genera.cotizador.servicios.draft.v1"],
+  ["equipos", "genera.cotizador.equipos.draft.v1"],
+];
 
 export interface QuoteDraft {
+  desk: QuoteDraftDesk;
   savedAt: string;
   step: number | null;
+  /** Versión guardada sobre la que se empezó a editar. null = cotización nueva. */
+  base: string | null;
   quote: SavedQuote;
+  extra?: unknown;
+}
+
+type DraftMap = Record<string, QuoteDraft>;
+
+function parse(raw: string | null): DraftMap {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as DraftMap;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function readAll(): DraftMap {
+  const all = { ...parse(safeGet(KEY)) };
+  for (const [id, draft] of Object.entries(parse(sessionGet(KEY)))) {
+    if (!all[id] || Date.parse(draft.savedAt) > Date.parse(all[id].savedAt)) all[id] = draft;
+  }
+  for (const [desk, key] of LEGACY_KEYS) {
+    const old = safeGetJson<{ savedAt: string; step: number | null; quote: SavedQuote } | null>(
+      key,
+      null
+    );
+    if (!old) continue;
+    safeRemove(key);
+    if (old.quote?.id && !all[old.quote.id] && Date.now() - Date.parse(old.savedAt) < LEGACY_MAX_AGE_MS) {
+      all[old.quote.id] = { desk, savedAt: old.savedAt, step: old.step ?? null, base: null, quote: old.quote };
+      writeAll(all);
+    }
+  }
+  return all;
+}
+
+function writeAll(all: DraftMap): boolean {
+  const kept = Object.values(all)
+    .filter((d) => d?.quote?.id && Date.now() - Date.parse(d.savedAt) < MAX_AGE_MS)
+    .sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt))
+    .slice(0, MAX_DRAFTS);
+  if (!kept.length) {
+    safeRemove(KEY);
+    sessionRemove(KEY);
+    return true;
+  }
+  const raw = JSON.stringify(Object.fromEntries(kept.map((d) => [d.quote.id, d])));
+  if (safeSet(KEY, raw)) {
+    sessionRemove(KEY);
+    return true;
+  }
+  // Sin cupo en disco: al menos sobrevive a una recarga de esta pestaña.
+  return sessionSet(KEY, raw);
 }
 
 function slim(quote: SavedQuote): SavedQuote {
+  void stashBillPhotos(quote);
+  const light = withoutBillPhotos(quote);
   return {
-    ...quote,
-    // Las imágenes pesadas no caben bien en localStorage; el resto sí.
-    siteImageDataUrl:
-      (quote.siteImageDataUrl || "").length > 60_000 ? undefined : quote.siteImageDataUrl,
+    ...light,
+    siteImageDataUrl: (light.siteImageDataUrl || "").length > 200_000 ? undefined : light.siteImageDataUrl,
     partnerLogoDataUrl:
-      (quote.partnerLogoDataUrl || "").length > 60_000 ? undefined : quote.partnerLogoDataUrl,
-    energyBill: quote.energyBill
-      ? {
-          ...quote.energyBill,
-          photos: quote.energyBill.photos.map((p) => ({ ...p, dataUrl: "" })),
-          pdfText: (quote.energyBill.pdfText || "").slice(0, 3000),
-        }
-      : quote.energyBill,
+      (light.partnerLogoDataUrl || "").length > 200_000 ? undefined : light.partnerLogoDataUrl,
+    clientParty: light.clientParty ? { ...light.clientParty, photos: [] } : light.clientParty,
   };
 }
 
-export function saveQuoteDraft(
-  quote: SavedQuote,
-  step: number | null,
-  desk: QuoteDraftDesk = "epc"
-): void {
-  if (typeof window === "undefined") return;
-  const key = draftKey(desk);
-  const draft: QuoteDraft = { savedAt: new Date().toISOString(), step, quote: slim(quote) };
+export function saveQuoteDraft(draft: Omit<QuoteDraft, "savedAt">): boolean {
+  if (typeof window === "undefined" || !draft.quote?.id) return false;
   try {
-    localStorage.setItem(key, JSON.stringify(draft));
+    const all = readAll();
+    all[draft.quote.id] = { ...draft, savedAt: new Date().toISOString(), quote: slim(draft.quote) };
+    return writeAll(all);
   } catch {
-    try {
-      // Sin cupo: se intenta de nuevo sin imágenes.
-      localStorage.setItem(
-        key,
-        JSON.stringify({
-          ...draft,
-          quote: { ...draft.quote, siteImageDataUrl: undefined, partnerLogoDataUrl: undefined },
-        })
-      );
-    } catch {
-      /* sin espacio: se pierde solo el borrador */
-    }
+    return false;
   }
 }
 
-export function loadQuoteDraft(desk: QuoteDraftDesk = "epc"): QuoteDraft | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = localStorage.getItem(draftKey(desk));
-    if (!raw) return null;
-    const draft = JSON.parse(raw) as QuoteDraft;
-    if (!draft?.quote?.id) return null;
-    if (Date.now() - Date.parse(draft.savedAt) > MAX_AGE_MS) return null;
-    return draft;
-  } catch {
-    return null;
-  }
+export function listQuoteDrafts(desk: QuoteDraftDesk): QuoteDraft[] {
+  if (typeof window === "undefined") return [];
+  return Object.values(readAll())
+    .filter((d) => d?.desk === desk && d.quote?.id && Date.now() - Date.parse(d.savedAt) < MAX_AGE_MS)
+    .sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
 }
 
-export function clearQuoteDraft(desk: QuoteDraftDesk = "epc"): void {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.removeItem(draftKey(desk));
-  } catch {
-    /* nada */
-  }
+export function loadQuoteDraft(id: string): QuoteDraft | null {
+  if (typeof window === "undefined" || !id) return null;
+  const draft = readAll()[id];
+  if (!draft?.quote?.id || Date.now() - Date.parse(draft.savedAt) > MAX_AGE_MS) return null;
+  return draft;
+}
+
+export function clearQuoteDraft(id: string): void {
+  if (typeof window === "undefined" || !id) return;
+  const all = readAll();
+  if (!all[id]) return;
+  delete all[id];
+  writeAll(all);
+}
+
+/** Huella del contenido, sin datos que cambian solos. */
+export function quoteFingerprint(quote: SavedQuote, extra?: unknown): string {
+  const {
+    savedAt: _s,
+    savedBy: _b,
+    savedByName: _n,
+    channel: _c,
+    partnerCompanyName: _p,
+    partnerLogoDataUrl: _l,
+    equipmentIds: _e,
+    catalogItems: _i,
+    rev: _r,
+    ...rest
+  } = quote;
+  void [_s, _b, _n, _c, _p, _l, _e, _i, _r];
+  return JSON.stringify([rest, extra ?? null], (key, value) =>
+    key === "dataUrl" && typeof value === "string" ? (value ? 1 : 0) : value
+  );
 }

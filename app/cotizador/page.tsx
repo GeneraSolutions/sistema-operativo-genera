@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
 import {
   Suspense,
   createContext,
@@ -101,30 +100,24 @@ import { buildEpcProposal } from "@/lib/proposal-builder";
 import { ColombiaSolarFinancials } from "@/types/financials";
 import { saveProposal } from "@/lib/proposal-store";
 import {
-  ACTIVE_QUOTE_KEY,
-  clearActiveQuote,
+  catalogForQuote,
   deleteSavedQuote,
-  getStoredQuoteLines,
   idsFromSelection,
   loadSavedQuotes,
-  mergeQuotes,
-  pinActiveQuote,
   quotesForCotizador,
-  putQuoteLines,
   qtyFromLines,
   resolveQuoteLines,
-  saveQuoteSnapshot,
+  withQuoteCatalog,
   type SavedQuote,
 } from "@/lib/saved-quotes";
-import { OPEN_QUOTE_KEY } from "@/lib/saved-visits";
 import { FoldBoundary } from "@/components/FoldBoundary";
-import { clearQuoteDraft, loadQuoteDraft, saveQuoteDraft } from "@/lib/quote-draft";
+import { clearQuoteDraft } from "@/lib/quote-draft";
+import { saveQuoteEverywhere } from "@/lib/quote-sync";
 import {
-  loadSizingDoctrine,
-  mergeSizingDoctrine,
-  writeSizingDoctrine,
-  type SizingDoctrine,
-} from "@/lib/sizing-doctrine";
+  QuoteSessionBanner,
+  saveMessage,
+  useQuoteSession,
+} from "@/components/cotizador/QuoteSession";
 import {
   isHybridInverter,
   upsertBosKitLines,
@@ -163,6 +156,7 @@ import {
   DEFAULT_TAX_CONFIG,
   loadTaxConfig,
   saveTaxConfig,
+  taxConfigForQuote,
   type ColombiaTaxConfig,
 } from "@/lib/colombia-tax";
 import {
@@ -254,8 +248,6 @@ const DEFAULT_TOGGLES: ProposalToggles = {
 };
 
 function CotizadorInner() {
-  const searchParams = useSearchParams();
-  const router = useRouter();
   const [sessionUser, setSessionUser] = useState<{
     id: string;
     username: string;
@@ -296,8 +288,7 @@ function CotizadorInner() {
     undefined
   );
   const addonsFrozen = useRef(false);
-  const bootedKey = useRef<string | null>(null);
-  const editingQuoteId = useRef<string | undefined>(undefined);
+  const [quoteCatalog, setQuoteCatalog] = useState<InventoryItem[]>([]);
   const qtyLockedRef = useRef(false);
   const quoteLinesRef = useRef<QuoteLineInput[]>([]);
   const [qtyLocked, setQtyLocked] = useState(false);
@@ -307,14 +298,6 @@ function CotizadorInner() {
     setQtyLocked(locked);
   }
 
-  function pinQuoteInUrl(id: string) {
-    pinActiveQuote(id);
-    sessionStorage.setItem(OPEN_QUOTE_KEY, id);
-    const url = new URL(window.location.href);
-    url.searchParams.delete("nueva");
-    url.searchParams.set("quote", id);
-    router.replace(`${url.pathname}${url.search}`, { scroll: false });
-  }
   const [addItemId, setAddItemId] = useState("");
   const [addItemQuery, setAddItemQuery] = useState("");
   const [openEquipKey, setOpenEquipKey] = useState<string | null>(null);
@@ -361,7 +344,6 @@ function CotizadorInner() {
   const [publishingLink, setPublishingLink] = useState(false);
   const [saveFlash, setSaveFlash] = useState("");
   const saveFlashTimer = useRef<number | null>(null);
-  const [hydrated, setHydrated] = useState(false);
   const [visitLinked, setVisitLinked] = useState(false);
   const [siteVisit, setSiteVisit] = useState<SiteVisit | null>(null);
   const [energyBill, setEnergyBill] = useState<EnergyBill>(() =>
@@ -385,9 +367,8 @@ function CotizadorInner() {
     source: string;
   } | null>(null);
   const [quoteStep, setQuoteStep] = useState<QuoteStep | null>(1);
-  const [recoveredDraft, setRecoveredDraft] = useState(false);
   const [scaleId, setScaleId] = useState<string | null>(null);
-  const blankQuote = useRef(false);
+  const [taxFlash, setTaxFlash] = useState("");
   const stepsRef = useRef<HTMLDivElement>(null);
   const [recentOpen, setRecentOpen] = useState(false);
   const recentRef = useRef<HTMLDivElement>(null);
@@ -431,9 +412,13 @@ function CotizadorInner() {
     { id: string; label: string }[]
   >([]);
 
+  const catalog = useMemo(
+    () => withQuoteCatalog(inventory, quoteCatalog),
+    [inventory, quoteCatalog]
+  );
   const selection = useMemo(
-    () => selectionFromLines(quoteLines, inventory),
-    [quoteLines, inventory]
+    () => selectionFromLines(quoteLines, catalog),
+    [quoteLines, catalog]
   );
   const qty = useMemo(
     () => ({
@@ -461,216 +446,82 @@ function CotizadorInner() {
     [systemKwp, selection, includeBattery, batteryKwh]
   );
 
-  useEffect(() => {
-    const forceNew = searchParams.get("nueva") === "1";
-    if (forceNew) {
-      clearQuoteDraft();
-      clearActiveQuote();
-      sessionStorage.removeItem(OPEN_QUOTE_KEY);
-    }
-    const urlQuote = searchParams.get("quote");
-    let openId = forceNew
-      ? null
-      : urlQuote ||
-        sessionStorage.getItem(OPEN_QUOTE_KEY) ||
-        sessionStorage.getItem(ACTIVE_QUOTE_KEY);
-    // La cotización activa puede ser de otra mesa (Solo equipos o Servicios).
-    // Solo se cambia de mesa cuando el enlace lo pide explícitamente (?quote=);
-    // si no, esta mesa abre en blanco o recupera su borrador.
-    if (!urlQuote && openId) {
-      const pinned = loadSavedQuotes().find((q) => q.id === openId);
-      if (pinned && (pinned.kind === "equipos" || pinned.kind === "servicios" || pinned.kind === "kits")) {
-        openId = null;
+  const session = useQuoteSession({
+    desk: "epc",
+    newHref: "/cotizador?nueva=1",
+    snapshot: () => snapshotCurrent(),
+    step: () => quoteStep,
+    extra: () => (visitLinked ? { visitLinked: true } : undefined),
+    onList: setSavedQuotes,
+    wantsNew: (params) =>
+      !params.get("quote") &&
+      ["kwp", "cliente", "ciudad", "tarifa", "visita", "ley1715"].some((k) => params.has(k)),
+    prepare: () => {
+      setInventory(loadInventory());
+      setCustomCats(loadCustomCategories());
+    },
+    onSettings: ({ untouched, current }) => {
+      setInventory(loadInventory());
+      setCustomCats(loadCustomCategories());
+      if (untouched && !current?.taxConfig) setTaxConfig(loadTaxConfig());
+      if (untouched && !current) setWarranties(loadCompanyWarranties());
+    },
+    load: (q, draft) => {
+      loadQuote(q, loadInventory());
+      setVisitLinked(Boolean((draft?.extra as { visitLinked?: boolean } | undefined)?.visitLinked));
+      if (draft?.step) setQuoteStep(draft.step as QuoteStep);
+    },
+    startNew: () => {
+      const params = new URLSearchParams(window.location.search);
+      const items = loadInventory();
+      const fromVisit = params.get("visita") === "1";
+      if (params.get("nueva") === "1" && !fromVisit) {
+        setClientName("");
+        setClientCity("");
+        setMonthlyConsumption(0);
       }
-    }
-    const bootKey = openId || (forceNew ? "new" : "new");
-    if (bootedKey.current === bootKey) return;
-    bootedKey.current = bootKey;
+      const rawKwp = Number(params.get("kwp"));
+      const kwpStart = Number.isFinite(rawKwp) && rawKwp >= 1 && rawKwp <= 5000 ? rawKwp : 50;
+      setSystemKwp(kwpStart);
+      const tariff = Number(params.get("tarifa"));
+      if (Number.isFinite(tariff) && tariff > 0) setEnergyTariff(tariff);
+      const ley = params.get("ley1715");
+      if (ley === "0" || ley === "false") setApplyLey1715(false);
+      if (params.get("cliente")) setClientName(params.get("cliente")!);
+      if (params.get("ciudad")) setClientCity(params.get("ciudad")!);
 
-    const blank = forceNew && searchParams.get("visita") !== "1";
-    if (blank) {
-      // Antes de leer el inventario: así el formulario no se queda
-      // con el cliente, la ciudad ni el consumo de la cotización anterior.
-      blankQuote.current = true;
-      setClientName("");
-      setClientCity("");
-      setClientEmail("");
-      setClientPhone("");
-      setClientAddress("");
-      setClientNit("");
-      setClientDv("");
-      setClientIdType("nit");
-      setClientParty(emptyClientParty());
-      setMonthlyConsumption(0);
-      setEnergyBill(emptyEnergyBill());
-      setSiteImageDataUrl("");
-      setCommercialProposalId("");
-      setParticularTerms([]);
-      setVisitLinked(false);
-      editingQuoteId.current = undefined;
-    }
-
-    const finishBoot = () => {
-    const items = loadInventory();
-    setInventory(items);
-    setCustomCats(loadCustomCategories());
-    const kwpStart = (() => {
-      const raw = searchParams.get("kwp");
-      const v = raw ? Number(raw) : 50;
-      return Number.isFinite(v) && v >= 1 && v <= 5000 ? v : 50;
-    })();
-    const initial: QuoteLineInput[] = buildPlantDefaultLines(items, kwpStart);
-
-    if (openId) pinActiveQuote(openId);
-    const saved = openId
-      ? loadSavedQuotes().find((q) => q.id === openId)
-      : undefined;
-
-    const kwpParam = searchParams.get("kwp");
-    if (kwpParam && !openId) {
-      const v = Number(kwpParam);
-      if (Number.isFinite(v) && v >= 1 && v <= 5000) setSystemKwp(v);
-    }
-    const tariffParam = searchParams.get("tarifa");
-    if (tariffParam) {
-      const v = Number(tariffParam);
-      if (Number.isFinite(v) && v > 0) setEnergyTariff(v);
-    }
-    const ley = searchParams.get("ley1715");
-    if (ley === "0" || ley === "false") setApplyLey1715(false);
-    const client = searchParams.get("cliente");
-    if (client) setClientName(client);
-    const cityParam = searchParams.get("ciudad");
-    if (cityParam) setClientCity(cityParam);
-
-    const localQuotes = loadSavedQuotes();
-    for (const q of localQuotes) {
-      if (q.quoteLines?.length) putQuoteLines(q.id, q.quoteLines);
-    }
-    setSavedQuotes(localQuotes);
-    void fetch("/api/archivo", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.sizingDoctrine && !aliado) {
-          try {
-            const mergedDoctrine = mergeSizingDoctrine(
-              loadSizingDoctrine(),
-              data.sizingDoctrine as SizingDoctrine,
-              items
-            );
-            writeSizingDoctrine(mergedDoctrine);
-          } catch {
-            /* quota */
-          }
-        }
-        if (!data?.quotes) return;
-        const merged = mergeQuotes(loadSavedQuotes(), data.quotes);
-        merged.forEach((row) => {
-          try {
-            saveQuoteSnapshot(row, { replaceLines: false });
-            if (row.quoteLines?.length) putQuoteLines(row.id, row.quoteLines);
-          } catch {
-            /* quota */
-          }
-        });
-        setSavedQuotes(merged);
-      })
-      .catch(() => undefined);
-    setTaxConfig(loadTaxConfig());
-    if (saved?.kind === "equipos") {
-      window.location.replace(
-        `/cotizador/equipos?quote=${encodeURIComponent(saved.id)}`
-      );
-      return;
-    }
-    if (saved?.kind === "servicios") {
-      window.location.replace(
-        `/cotizador/servicios?quote=${encodeURIComponent(saved.id)}`
-      );
-      return;
-    }
-    if (saved?.kind === "kits") {
-      window.location.replace(
-        `/cotizador/kits?quote=${encodeURIComponent(saved.id)}`
-      );
-      return;
-    }
-    const draftForOpen = !saved && openId ? loadQuoteDraft() : null;
-    if (saved) {
-      loadQuote(saved, items);
-    } else if (draftForOpen && draftForOpen.quote.id === openId) {
-      // Cotización en curso que aún no se había guardado: se recupera el borrador.
-      loadQuote(draftForOpen.quote, items);
-      if (draftForOpen.step) setQuoteStep(draftForOpen.step as QuoteStep);
-      setRecoveredDraft(true);
-    } else if (openId) {
-      void fetch("/api/archivo")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          const q = mergeQuotes(
-            loadSavedQuotes(),
-            data?.quotes ?? []
-          ).find((x) => x.id === openId);
-          if (q) {
-            try {
-              saveQuoteSnapshot(q, { replaceLines: false });
-            } catch {
-              /* quota */
-            }
-            loadQuote(q, items);
-          } else {
-            setQuoteLines(getStoredQuoteLines(openId) ?? initial);
-          }
-        })
-        .catch(() =>
-          setQuoteLines(getStoredQuoteLines(openId) ?? initial)
-        );
-    } else if (
-      !forceNew &&
-      !["kwp", "cliente", "ciudad", "tarifa", "visita", "ley1715"].some(
-        (k) => searchParams.get(k) !== null
-      ) &&
-      loadQuoteDraft()
-    ) {
-      const draft = loadQuoteDraft()!;
-      loadQuote(draft.quote, items);
-      if (draft.step) setQuoteStep(draft.step as QuoteStep);
-      setRecoveredDraft(true);
-    } else {
+      setTaxConfig(loadTaxConfig());
       lockQuantities(false);
+      addonsFrozen.current = false;
       setWarranties(loadCompanyWarranties());
       setIncludeBattery(true);
       setBatteryKwh(PLANT_DEFAULT_BATTERY_KWH);
+      const initial = buildPlantDefaultLines(items, kwpStart);
       setQuoteLines(initial);
-      if (searchParams.get("visita") === "1") {
-        const stored = loadStoredSiteVisit();
-        if (stored?.visit) {
-          setQuoteLines(applyVisitToQuoteLines(initial, items, stored.visit));
-        }
-      }
-    }
-    if (forceNew && typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has("nueva")) {
-        url.searchParams.delete("nueva");
-        // replaceState no vuelve a montar la página. router.replace sí,
-        // y al montar de nuevo regresaban el nombre y el consumo de ejemplo.
-        window.history.replaceState(null, "", `${url.pathname}${url.search}`);
-      }
-    }
-    setHydrated(true);
-    };
-    // El inventario es pesado. Si es una cotización nueva, primero se pinta
-    // el formulario vacío y el armado llega en el siguiente turno.
-    if (blank) {
-      window.setTimeout(finishBoot, 0);
-      return;
-    }
-    finishBoot();
-  }, [searchParams]);
 
-  useEffect(() => {
-    fetch("/api/auth/me")
+      // Una visita guardada en este equipo solo entra si se pidió cotizarla.
+      const stored = fromVisit ? loadStoredSiteVisit() : null;
+      if (!stored?.visit) return false;
+      const v = stored.visit;
+      setVisitLinked(true);
+      setQuoteLines(applyVisitToQuoteLines(initial, items, v));
+      if (v.clientName) setClientName(v.clientName);
+      if (v.location) setClientCity(v.location);
+      if (visitHasCoords(v)) applySiteCoords(v.lat as number, v.lon as number);
+      setMount(mountFromRoof(v.roofType));
+      if (v.energyBill?.photos?.length || v.energyBill?.consumptionKWh) {
+        setEnergyBill(v.energyBill);
+        const kwh = consumptionForQuote(v.energyBill);
+        const billTariff = tariffForQuote(v.energyBill);
+        if (kwh > 0) setMonthlyConsumption(kwh);
+        if (billTariff > 0) setEnergyTariff(billTariff);
+      }
+      return true;
+    },
+  });
+  const hydrated = session.ready;
+
+  useEffect(() => {    fetch("/api/auth/me")
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data?.user) return;
@@ -735,43 +586,9 @@ function CotizadorInner() {
 
   useEffect(() => {
     if (!hydrated) return;
-    // Cotización nueva: no heredar cliente, recibo ni visita de la anterior.
-    if (blankQuote.current) {
-      setVisitLinked(false);
-      return;
-    }
     const storedVisit = loadStoredSiteVisit();
-    if (!storedVisit) return;
-    setSiteVisit(storedVisit.visit);
-    if (editingQuoteId.current) return;
-    const forceLink =
-      searchParams.get("visita") === "1" || storedVisit.linked;
-    setVisitLinked(forceLink);
-    if (searchParams.get("visita") === "1" && !storedVisit.linked) {
-      saveStoredSiteVisit({ visit: storedVisit.visit, linked: true });
-    }
-    if (forceLink && storedVisit.visit.clientName) {
-      setClientName(storedVisit.visit.clientName);
-    }
-    if (forceLink && storedVisit.visit.location) {
-      setClientCity(storedVisit.visit.location);
-    }
-    if (forceLink && visitHasCoords(storedVisit.visit)) {
-      applySiteCoords(storedVisit.visit.lat as number, storedVisit.visit.lon as number);
-    }
-    if (forceLink) setMount(mountFromRoof(storedVisit.visit.roofType));
-    if (storedVisit.visit.energyBill?.photos?.length || storedVisit.visit.energyBill?.consumptionKWh) {
-      const bill = storedVisit.visit.energyBill;
-      setEnergyBill(bill);
-      if (forceLink) {
-        const kwh = consumptionForQuote(bill);
-        const tariff = tariffForQuote(bill);
-        if (kwh > 0) setMonthlyConsumption(kwh);
-        if (tariff > 0) setEnergyTariff(tariff);
-      }
-    }
+    if (storedVisit) setSiteVisit(storedVisit.visit);
   }, [hydrated]);
-
   const irradiance = useMemo(
     () => resolveIdeamIrradiance(siteLat, siteLon),
     [siteLat, siteLon]
@@ -802,7 +619,7 @@ function CotizadorInner() {
         selection,
         quantities: qty,
         quoteLines,
-        inventory,
+        inventory: catalog,
         overheadPercent,
         transportCostCOP: includeTransport ? transportCostCOP : 0,
         chargeIva,
@@ -832,7 +649,7 @@ function CotizadorInner() {
       selection,
       qty,
       quoteLines,
-      inventory,
+      catalog,
       overheadPercent,
       includeTransport,
       transportCostCOP,
@@ -979,31 +796,6 @@ function CotizadorInner() {
   useEffect(() => {
     if (liveProposal) saveProposal(liveProposal);
   }, [liveProposal]);
-
-  // Borrador automático: si la pantalla falla o se recarga, no se pierde el trabajo.
-  const snapshotRef = useRef<() => SavedQuote>(() => undefined as never);
-  snapshotRef.current = () => snapshotCurrent();
-  const quoteStepRef = useRef<QuoteStep | null>(1);
-  quoteStepRef.current = quoteStep;
-  useEffect(() => {
-    if (!hydrated) return;
-    const hasWork =
-      (clientName.trim() && clientName.trim() !== "Cliente Corporativo") ||
-      clientPhone.trim() ||
-      clientEmail.trim() ||
-      quoteStep !== 1 ||
-      editingQuoteId.current;
-    if (!hasWork) return;
-    const timer = window.setTimeout(() => {
-      try {
-        saveQuoteDraft(snapshotRef.current(), quoteStepRef.current);
-      } catch {
-        /* el borrador nunca debe romper la pantalla */
-      }
-    }, 1200);
-    return () => window.clearTimeout(timer);
-  });
-
   const scaleLabel =
     systemKwp < 10
       ? "Residencial / Pequeño C&I"
@@ -1126,10 +918,7 @@ function CotizadorInner() {
       setPublishingLink(false);
     }
     setCommercialProposalId(id);
-    const saved = snapshotCurrent();
-    saved.commercialProposalId = id;
-    saved.toggles = nextToggles;
-    void persistQuote(saved);
+    void persistQuote({ commercialProposalId: id, toggles: nextToggles });
     const path =
       opts?.doc === "contrato"
         ? `/propuesta/epc/${id}/contrato`
@@ -1189,27 +978,24 @@ function CotizadorInner() {
       qty: lines.length ? qtyFromLines(lines) : source.qty,
       qtyLocked: true,
     };
-    await persistQuote(copy);
-    loadQuote(copy);
+    const result = await saveQuoteEverywhere(copy, null);
+    if (result.status !== "saved" && result.status !== "pending") {
+      showSaveFlash(saveMessage(result, ""), 7000);
+      return;
+    }
+    session.switchTo(copy.id);
     showSaveFlash(
       `Se guardó "${clientNameCopy}" como cotización nueva. "${source.clientName}" no se modificó.`
     );
   }
 
   function startBlankQuote() {
-    clearQuoteDraft();
-    clearActiveQuote();
-    sessionStorage.removeItem(OPEN_QUOTE_KEY);
-    const stored = loadStoredSiteVisit();
-    if (stored?.linked) {
-      saveStoredSiteVisit({ visit: stored.visit, linked: false });
-    }
-    window.location.assign("/cotizador?nueva=1");
+    session.startNew();
   }
 
   /** Arma equipos de inventario para el rango, sin tocar el cliente ni el recibo. */
   function startScale(scale: QuoteScale) {
-    editingQuoteId.current = undefined;
+    session.detach();
     setCommercialProposalId("");
     setScaleId(scale.id);
     setSystemKwp(scale.startKwp);
@@ -1227,8 +1013,8 @@ function CotizadorInner() {
 
   /** Copia el armado de una cotización guardada. Deja el cliente y el recibo como están. */
   function applySimilar(q: SavedQuote) {
-    editingQuoteId.current = undefined;
-    clearActiveQuote();
+    session.detach();
+    setQuoteCatalog(q.catalogItems ?? []);
     addonsFrozen.current = true;
     lockQuantities(true);
     setSystemKwp(q.systemKwp);
@@ -1502,8 +1288,10 @@ function CotizadorInner() {
 
   function snapshotCurrent(name?: string): SavedQuote {
     return {
-      id: editingQuoteId.current || crypto.randomUUID(),
+      id: session.id(),
       kind: "epc",
+      taxConfig,
+      catalogItems: catalogForQuote(quoteLinesRef.current, catalog),
       name: name || `${clientName} · ${systemKwp} kWp`,
       savedAt: new Date().toISOString(),
       clientName,
@@ -1574,63 +1362,32 @@ function CotizadorInner() {
     };
   }
 
-  async function persistQuote(q: SavedQuote) {
-    try {
-      editingQuoteId.current = q.id;
-      lockQuantities(true);
-      const saved = saveQuoteSnapshot(
-        { ...q, qtyLocked: true },
-        { replaceLines: true }
-      );
-      putQuoteLines(saved.id, saved.quoteLines ?? []);
-      pinQuoteInUrl(saved.id);
-      setSavedQuotes(loadSavedQuotes());
-      const res = await fetch("/api/archivo", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quote: saved }),
-      });
-      if (!res.ok) {
-        setSaveFlash(
-          "Se guardó en este equipo, pero no llegó al servidor. Revise la conexión e intente de nuevo."
-        );
-      } else {
-        const data = await res.json().catch(() => null);
-        if (data?.quotes) {
-          const merged = mergeQuotes(loadSavedQuotes(), data.quotes);
-          merged.forEach((row) => {
-            try {
-              saveQuoteSnapshot(row, { replaceLines: false });
-            } catch {
-              /* quota */
-            }
-          });
-          // La versión a la que se dio Guardar gana al merge con la nube.
-          saveQuoteSnapshot(saved, { replaceLines: true });
-          putQuoteLines(saved.id, saved.quoteLines ?? []);
-          setSavedQuotes(loadSavedQuotes());
-        }
-        setSaveFlash(
-          aliado
-            ? "Cotización guardada en su espacio. El equipo de Genera puede verla; sus otras fichas no."
-            : "Cotización guardada. Ya aparece en Archivo en todos los equipos."
-        );
-        clearQuoteDraft();
-        const leadId = sessionStorage.getItem(OPEN_LEAD_KEY);
-        if (leadId) {
-          const leads = attachQuoteToLead(leadId, saved.id, saved.name);
+  async function persistQuote(patch?: Partial<SavedQuote>) {
+    lockQuantities(true);
+    const result = await session.save(patch);
+    if (!result) return;
+    if (result.status === "saved") {
+      const leadId = sessionStorage.getItem(OPEN_LEAD_KEY);
+      if (leadId) {
+        try {
+          const leads = attachQuoteToLead(leadId, result.quote.id, result.quote.name);
           persistLeadsCloud(leads);
           sessionStorage.removeItem(OPEN_LEAD_KEY);
+        } catch {
+          /* la cotización ya quedó guardada */
         }
       }
-    } catch {
-      setSaveFlash(
-        "No se pudo guardar. Quite la foto del sitio e intente de nuevo."
-      );
     }
-    window.setTimeout(() => setSaveFlash(""), 4500);
+    showSaveFlash(
+      saveMessage(
+        result,
+        aliado
+          ? "Cotización guardada en su espacio. El equipo de Genera puede verla; sus otras fichas no."
+          : "Cotización guardada. Ya aparece en Archivo en todos los equipos."
+      ),
+      result.status === "saved" ? 4500 : 9000
+    );
   }
-
   function applyParty(party: ClientParty) {
     setClientParty(party);
     const name = displayClientName(party);
@@ -1668,23 +1425,24 @@ function CotizadorInner() {
       );
       return;
     }
-    editingQuoteId.current = q.id;
     addonsFrozen.current = true;
     lockQuantities(true);
-    pinActiveQuote(q.id);
-    const catalog = items ?? inventory;
-    const find = (id?: string) => catalog.find((i) => i.id === id) ?? null;
-    setClientName(q.clientName);
-    setClientCity(q.clientCity);
+    setQuoteCatalog(q.catalogItems ?? []);
+    setTaxConfig(taxConfigForQuote(q));
+    setBillSeed(null);
+    setScaleId(null);
+    setLinkFlash("");
+    const available = withQuoteCatalog(items ?? inventory, q.catalogItems);
+    const find = (id?: string) => available.find((i) => i.id === id) ?? null;
+    setClientName(q.clientName || "");
+    setClientCity(q.clientCity || "");
     setClientEmail(q.clientEmail || "");
     setClientPhone(q.clientPhone || "");
     setClientAddress(q.clientAddress || "");
     setClientNit(q.clientNit || "");
     setClientDv(q.clientDv || "");
     setClientIdType(q.clientIdType || q.clientParty?.idType || "nit");
-    if (q.clientParty) {
-      setClientParty({ ...emptyClientParty(), ...q.clientParty });
-    }
+    setClientParty({ ...emptyClientParty(), ...(q.clientParty ?? {}) });
     setSystemKwp(q.systemKwp);
     setPeakSunHours(q.peakSunHours);
     setEnergyTariff(q.energyTariff);
@@ -1731,7 +1489,7 @@ function CotizadorInner() {
     setParticularTerms(q.particularTerms ?? []);
     setBonusIds(q.bonusIds ?? defaultBonusIds());
     setCommercialProposalId(q.commercialProposalId ?? "");
-    setEnergyBill(q.energyBill ?? emptyEnergyBill());
+    setEnergyBill({ ...emptyEnergyBill(), ...(q.energyBill ?? {}) });
     if (q.channel === "aliado") {
       setInstallLocked(true);
       setPartnerCompanyName(q.partnerCompanyName || partnerCompanyName);
@@ -1739,10 +1497,12 @@ function CotizadorInner() {
       if (q.aliadoTrip) setAliadoTrip(q.aliadoTrip);
     }
     const restored = resolveQuoteLines(q);
-    if (restored) {
-      setQuoteLines(restored);
-      putQuoteLines(q.id, restored);
+    if (restored || q.rev === 2) {
+      setQuoteLines(restored ?? []);
     } else {
+      const ids = q.equipmentIds ?? {};
+      const counts = q.qty ?? qtyFromLines([]);
+      q = { ...q, equipmentIds: ids, qty: counts };
       const next: QuoteLineInput[] = [];
       const add = (key: string, id: string | undefined, n: number) => {
         const item = find(id);
@@ -1841,11 +1601,13 @@ function CotizadorInner() {
   }, [addMenuOpen]);
 
   function toggleVisitLink(next: boolean) {
-    setVisitLinked(next);
     const stored = loadStoredSiteVisit();
-    if (stored) saveStoredSiteVisit({ visit: stored.visit, linked: next });
-    else if (siteVisit) saveStoredSiteVisit({ visit: siteVisit, linked: next });
     const v = stored?.visit ?? siteVisit;
+    if (next && !v) {
+      showSaveFlash("No hay una visita reciente en este equipo. Ábrala en Visitas técnicas.");
+      return;
+    }
+    setVisitLinked(next);
     if (next && v) {
       if (v.clientName) setClientName(v.clientName);
       if (v.location) setClientCity(v.location);
@@ -1867,7 +1629,7 @@ function CotizadorInner() {
     const tariff = tariffForQuote(bill);
     if (kwh > 0) setMonthlyConsumption(kwh);
     if (tariff > 0) setEnergyTariff(tariff);
-    const stored = loadStoredSiteVisit();
+    const stored = visitLinked ? loadStoredSiteVisit() : null;
     if (stored?.visit) {
       const nextVisit = { ...stored.visit, energyBill: bill };
       setSiteVisit(nextVisit);
@@ -1969,11 +1731,8 @@ function CotizadorInner() {
                         role="menuitem"
                         className="os-menu-item"
                         onClick={() => {
-                          pinActiveQuote(q.id);
-                          sessionStorage.setItem(OPEN_QUOTE_KEY, q.id);
-                          window.location.assign(
-                            `/cotizador?quote=${encodeURIComponent(q.id)}`
-                          );
+                          setRecentOpen(false);
+                          session.switchTo(q.id);
                         }}
                       >
                         <FileText size={15} />
@@ -1987,11 +1746,15 @@ function CotizadorInner() {
                         onClick={() => {
                           if (!confirm(`¿Eliminar la cotización guardada "${q.name}"?`)) return;
                           deleteSavedQuote(q.id);
+                          clearQuoteDraft(q.id);
                           setSavedQuotes(loadSavedQuotes());
-                          void fetch(
+                          const removal = fetch(
                             `/api/archivo?quote=${encodeURIComponent(q.id)}`,
-                            { method: "DELETE" }
-                          );
+                            { method: "DELETE", keepalive: true }
+                          ).catch(() => undefined);
+                          if (q.id === session.id()) {
+                            void removal.then(() => window.location.assign("/cotizador?nueva=1"));
+                          }
                         }}
                       >
                         <Trash2 size={14} />
@@ -2023,14 +1786,20 @@ function CotizadorInner() {
           <button
             type="button"
             className="os-btn os-btn-primary"
-            onClick={() => persistQuote(snapshotCurrent())}
+            disabled={session.busy}
+            onClick={() => void persistQuote()}
           >
             <Save size={16} />
-            Guardar cotización
+            {session.busy ? "Guardando…" : "Guardar cotización"}
           </button>
         </>
       }
     >
+      <QuoteSessionBanner
+        session={session}
+        onCopy={() => setCommercialProposalId("")}
+        onSaved={(r) => showSaveFlash(saveMessage(r, "Cotización guardada."), 7000)}
+      />
       <RequirementBrief
         inventory={inventory}
         peakSunHours={peakSunHours}
@@ -2119,33 +1888,6 @@ function CotizadorInner() {
                 {w}
               </p>
             ))}
-          </div>
-        </div>
-      ) : null}
-      {recoveredDraft ? (
-        <div className="os-alert print:hidden" data-tone="info" role="status">
-          <div>
-            <p className="os-alert-title">Recuperamos tu cotización en curso</p>
-            <p className="os-alert-text">
-              Se guarda sola mientras trabajas. Si prefieres empezar de cero, usa el botón.{" "}
-              <button
-                type="button"
-                className="font-semibold underline"
-                onClick={() => {
-                  startBlankQuote();
-                }}
-              >
-                Empezar en blanco
-              </button>{" "}
-              ·{" "}
-              <button
-                type="button"
-                className="font-semibold underline"
-                onClick={() => setRecoveredDraft(false)}
-              >
-                Entendido
-              </button>
-            </p>
           </div>
         </div>
       ) : null}
@@ -3175,9 +2917,6 @@ function CotizadorInner() {
                                 r.key === line.key ? { ...r, qty: n } : r
                               );
                               quoteLinesRef.current = next;
-                              if (editingQuoteId.current) {
-                                putQuoteLines(editingQuoteId.current, next);
-                              }
                               return next;
                             });
                           }}
@@ -3863,12 +3602,28 @@ function CotizadorInner() {
                 onClick={() => {
                   const next = applyCityPreset(taxConfig, clientCity);
                   setTaxConfig(next);
-                  saveTaxConfig(next);
                 }}
               >
                 Usar ICA de {clientCity || "la ciudad"}
               </button>
+              {aliado ? null : (
+                <button
+                  type="button"
+                  className="rounded-full px-3 py-1.5 text-xs ring-1 ring-[#d8d2c4]"
+                  onClick={() => {
+                    if (!confirm("¿Usar estos valores como base en las cotizaciones nuevas de todos los equipos?")) return;
+                    saveTaxConfig(taxConfig);
+                    setTaxFlash("Quedaron como base para cotizaciones nuevas.");
+                    window.setTimeout(() => setTaxFlash(""), 4000);
+                  }}
+                >
+                  Usar como base en cotizaciones nuevas
+                </button>
+              )}
             </div>
+            <p className="mt-2 text-[11px] text-[#6d7c74]">
+              {taxFlash || "Estos valores aplican solo a esta cotización y se guardan con ella."}
+            </p>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               {(
                 [
@@ -3895,7 +3650,6 @@ function CotizadorInner() {
                         [key]: Number(e.target.value) || 0,
                       };
                       setTaxConfig(next);
-                      saveTaxConfig(next);
                     }}
                   />
                 </label>
@@ -3911,7 +3665,6 @@ function CotizadorInner() {
                     onClick={() => {
                       const next = { ...taxConfig, arlClass: cls };
                       setTaxConfig(next);
-                      saveTaxConfig(next);
                     }}
                     className={`rounded-lg px-2 py-1 text-xs font-semibold ${
                       taxConfig.arlClass === cls
@@ -3937,7 +3690,6 @@ function CotizadorInner() {
                     applyExoneracion114: e.target.checked,
                   };
                   setTaxConfig(next);
-                  saveTaxConfig(next);
                 }}
               />
               Exoneración art. 114-1 (sin salud/SENA/ICBF si salario menor a 10 SMMLV)
@@ -4343,7 +4095,7 @@ function CotizadorInner() {
           <QuoteStepNav
             active={quoteStep}
             onGo={goToStep}
-            onSave={() => persistQuote(snapshotCurrent())}
+            onSave={() => void persistQuote()}
           />
         </div>
         </QuoteStepContext.Provider>

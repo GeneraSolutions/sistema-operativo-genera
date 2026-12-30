@@ -37,6 +37,7 @@ import {
 import { daysUntil } from "@/lib/om";
 import { takeNewFlag } from "@/lib/os-command";
 import { loadSavedQuotes, pinActiveQuote } from "@/lib/saved-quotes";
+import { syncQuotes } from "@/lib/quote-sync";
 import {
   OPEN_QUOTE_KEY,
   OPEN_VISIT_KEY,
@@ -112,6 +113,7 @@ export default function ObraPage() {
 
   useEffect(() => {
     setQuotes(loadSavedQuotes());
+    void syncQuotes().then((list) => list && setQuotes(list));
     setVisits(loadSavedVisits());
     const local = loadObras();
     setJobs(local);

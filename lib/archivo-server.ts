@@ -1,6 +1,6 @@
-import { persistDelete, persistGet, persistSet } from "@/lib/persist";
+import { persistDelete, persistGet, persistGetStrict, persistSet } from "@/lib/persist";
 import type { SavedQuote } from "@/lib/saved-quotes";
-import { mergeQuotes } from "@/lib/saved-quotes";
+import { mergeQuotes, pickRicher } from "@/lib/saved-quotes";
 import type { SavedVisit } from "@/lib/saved-visits";
 import { mergeVisits } from "@/lib/saved-visits";
 import type { ObraJob } from "@/lib/obra";
@@ -44,7 +44,7 @@ function quoteItemKey(id: string) {
 type DeletedQuoteMark = { id: string; at: string };
 
 async function loadDeletedQuoteMarks(): Promise<DeletedQuoteMark[]> {
-  const stored = await persistGet<DeletedQuoteMark[]>(DELETED_QUOTES_KEY);
+  const stored = await persistGetStrict<DeletedQuoteMark[]>(DELETED_QUOTES_KEY);
   return Array.isArray(stored)
     ? stored.filter((row) => row && typeof row.id === "string" && typeof row.at === "string")
     : [];
@@ -102,13 +102,39 @@ function slimQuote(quote: SavedQuote): SavedQuote {
   };
 }
 
+const MAX_QUOTE_IDS = 300;
+const stamp = (value?: string | null) => {
+  const t = Date.parse(value || "");
+  return Number.isFinite(t) ? t : 0;
+};
+
+export async function loadArchivoDeletedQuotes(): Promise<DeletedQuoteMark[]> {
+  return loadDeletedQuoteMarks();
+}
+
+async function loadQuoteIds(): Promise<string[]> {
+  const ids = await persistGetStrict<string[]>(QUOTE_IDS_KEY);
+  return Array.isArray(ids) ? ids : [];
+}
+
+export async function loadArchivoQuote(id: string): Promise<SavedQuote | null> {
+  const [marks, quote] = await Promise.all([
+    loadDeletedQuoteMarks(),
+    persistGetStrict<SavedQuote>(quoteItemKey(id)),
+  ]);
+  if (!quote?.id || quoteStillDeleted(quote, marks)) return null;
+  return quote;
+}
+
 export async function loadArchivoQuotes(): Promise<SavedQuote[]> {
-  const marks = await loadDeletedQuoteMarks();
-  const ids = await persistGet<string[]>(QUOTE_IDS_KEY);
+  const [marks, ids] = await Promise.all([
+    loadDeletedQuoteMarks(),
+    persistGetStrict<string[]>(QUOTE_IDS_KEY),
+  ]);
   if (Array.isArray(ids) && ids.length) {
     const liveIds = ids.filter((id) => deletedAtOf(marks, id) == null);
     const rows = await Promise.all(
-      liveIds.map((id) => persistGet<SavedQuote>(quoteItemKey(id)))
+      liveIds.map((id) => persistGetStrict<SavedQuote>(quoteItemKey(id)))
     );
     const found = rows.filter((q): q is SavedQuote => {
       if (!q?.id) return false;
@@ -117,10 +143,119 @@ export async function loadArchivoQuotes(): Promise<SavedQuote[]> {
     if (found.length) return mergeQuotes(found, []);
   }
   if (Array.isArray(ids) && ids.length === 0) return [];
-  const legacy = await persistGet<SavedQuote[]>(QUOTES_KEY);
+  const legacy = await persistGetStrict<SavedQuote[]>(QUOTES_KEY);
   return Array.isArray(legacy)
     ? legacy.filter((q) => q?.id && !quoteStillDeleted(q, marks))
     : [];
+}
+
+async function rememberQuoteIds(add: string[], marks: DeletedQuoteMark[]) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const ids = await loadQuoteIds();
+    if (add.every((id) => ids.includes(id))) return;
+    const fresh = add.filter((id) => deletedAtOf(marks, id) == null);
+    const next = [
+      ...fresh,
+      ...ids.filter((x) => !fresh.includes(x) && deletedAtOf(marks, x) == null),
+    ].slice(0, MAX_QUOTE_IDS);
+    await persistSet(QUOTE_IDS_KEY, next);
+  }
+}
+
+export type QuoteWriteResult =
+  | { status: "saved"; quote: SavedQuote }
+  | { status: "conflict"; quote: SavedQuote }
+  | { status: "deleted" };
+
+/**
+ * Guarda una cotización. `base` es la versión que el usuario tenía abierta:
+ * si otro equipo guardó después, no se pisa.
+ */
+export async function writeArchivoQuote(
+  quote: SavedQuote,
+  opts: { base?: string | null; force?: boolean; canWrite?: (current: SavedQuote) => boolean } = {}
+): Promise<QuoteWriteResult | { status: "forbidden" }> {
+  const [marks, current] = await Promise.all([
+    loadDeletedQuoteMarks(),
+    persistGetStrict<SavedQuote>(quoteItemKey(quote.id)),
+  ]);
+  if (current?.id && opts.canWrite && !opts.canWrite(current)) return { status: "forbidden" };
+  if (quoteStillDeleted(quote, marks)) return { status: "deleted" };
+
+  let next = slimQuote(quote);
+  if (current?.id) {
+    if (quote.saveId && current.saveId === quote.saveId) {
+      await rememberQuoteIds([current.id], marks);
+      return { status: "saved", quote: current };
+    }
+    const checked = opts.base !== undefined;
+    if (!opts.force) {
+      const stale = checked
+        ? stamp(opts.base) !== stamp(current.savedAt)
+        : stamp(quote.savedAt) <= stamp(current.savedAt);
+      if (stale) return { status: "conflict", quote: current };
+    }
+    next = pickRicher(next, current);
+  }
+  if (opts.base !== undefined || opts.force) {
+    // La hora del servidor ordena las versiones aunque un reloj esté corrido.
+    next = {
+      ...next,
+      savedAt: new Date(Math.max(Date.now(), stamp(current?.savedAt) + 1)).toISOString(),
+    };
+  }
+  let liveMarks = marks;
+  if (deletedAtOf(marks, quote.id) != null) {
+    await forgetDeletedQuoteMark(quote.id);
+    liveMarks = marks.filter((m) => m.id !== quote.id);
+  }
+  await persistSet(quoteItemKey(next.id), next);
+  await rememberQuoteIds([next.id], liveMarks);
+  return { status: "saved", quote: next };
+}
+
+/** Cambia solo las condiciones particulares sobre la versión vigente. */
+export async function patchArchivoQuoteTerms(
+  id: string,
+  terms: SavedQuote["particularTerms"],
+  canWrite: (current: SavedQuote) => boolean
+): Promise<SavedQuote | null> {
+  const current = await loadArchivoQuote(id);
+  if (!current || !canWrite(current)) return null;
+  const next: SavedQuote = {
+    ...current,
+    particularTerms: terms,
+    saveId: undefined,
+    savedAt: new Date(Math.max(Date.now(), stamp(current.savedAt) + 1)).toISOString(),
+  };
+  await persistSet(quoteItemKey(id), next);
+  return next;
+}
+
+/** Sincronización en lote: nunca reemplaza una versión igual o más nueva. */
+export async function upsertArchivoQuotes(
+  quotes: SavedQuote[],
+  canWrite?: (current: SavedQuote) => boolean
+): Promise<void> {
+  const marks = await loadDeletedQuoteMarks();
+  const candidates = quotes.filter((q) => q?.id && !quoteStillDeleted(q, marks)).map(slimQuote);
+  if (!candidates.length) return;
+  const written = await Promise.all(
+    candidates.map(async (quote) => {
+      const current = await persistGetStrict<SavedQuote>(quoteItemKey(quote.id));
+      if (current?.id) {
+        if (canWrite && !canWrite(current)) return null;
+        if (stamp(quote.savedAt) <= stamp(current.savedAt)) return current.id;
+        await persistSet(quoteItemKey(quote.id), pickRicher(quote, current));
+      } else {
+        await persistSet(quoteItemKey(quote.id), quote);
+      }
+      if (deletedAtOf(marks, quote.id) != null) await forgetDeletedQuoteMark(quote.id);
+      return quote.id;
+    })
+  );
+  const ids = written.filter((id): id is string => Boolean(id));
+  if (ids.length) await rememberQuoteIds(ids, await loadDeletedQuoteMarks());
 }
 
 export async function loadArchivoVisits(): Promise<SavedVisit[]> {
@@ -138,56 +273,10 @@ export async function loadArchivoVisits(): Promise<SavedVisit[]> {
   return Array.isArray(legacy) ? legacy : [];
 }
 
-async function rememberQuoteId(id: string) {
-  const marks = await loadDeletedQuoteMarks();
-  if (deletedAtOf(marks, id) != null) return;
-  const ids = (await persistGet<string[]>(QUOTE_IDS_KEY)) ?? [];
-  const next = [id, ...ids.filter((x) => x !== id && deletedAtOf(marks, x) == null)].slice(0, 80);
-  await persistSet(QUOTE_IDS_KEY, next);
-}
-
 async function rememberVisitId(id: string) {
   const ids = (await persistGet<string[]>(VISIT_IDS_KEY)) ?? [];
   const next = [id, ...ids.filter((x) => x !== id)].slice(0, 80);
   await persistSet(VISIT_IDS_KEY, next);
-}
-
-export async function upsertArchivoQuote(quote: SavedQuote): Promise<SavedQuote[]> {
-  const marks = await loadDeletedQuoteMarks();
-  if (quoteStillDeleted(quote, marks)) return loadArchivoQuotes();
-  if (deletedAtOf(marks, quote.id) != null) await forgetDeletedQuoteMark(quote.id);
-  const compact = slimQuote(quote);
-  await persistSet(quoteItemKey(compact.id), compact);
-  await rememberQuoteId(compact.id);
-  return loadArchivoQuotes();
-}
-
-export async function upsertArchivoQuotes(quotes: SavedQuote[]): Promise<SavedQuote[]> {
-  const marks = await loadDeletedQuoteMarks();
-  const compact = quotes
-    .filter((q) => q?.id && !quoteStillDeleted(q, marks))
-    .map(slimQuote);
-  if (!compact.length) return loadArchivoQuotes();
-  await Promise.all(
-    compact
-      .filter((quote) => deletedAtOf(marks, quote.id) != null)
-      .map((quote) => forgetDeletedQuoteMark(quote.id))
-  );
-  await Promise.all(
-    compact.map((quote) => persistSet(quoteItemKey(quote.id), quote))
-  );
-  const marksNow = await loadDeletedQuoteMarks();
-  const alive = compact.filter((quote) => !quoteStillDeleted(quote, marksNow));
-  const ids = (await persistGet<string[]>(QUOTE_IDS_KEY)) ?? [];
-  const next = [
-    ...alive.map((q) => q.id),
-    ...ids.filter(
-      (id) =>
-        deletedAtOf(marksNow, id) == null && !alive.some((q) => q.id === id)
-    ),
-  ].slice(0, 80);
-  await persistSet(QUOTE_IDS_KEY, next);
-  return loadArchivoQuotes();
 }
 
 function slimReport(row: SavedReport): SavedReport {
@@ -271,7 +360,7 @@ export async function upsertArchivoVisits(visits: SavedVisit[]): Promise<SavedVi
 
 export async function removeArchivoQuote(id: string): Promise<SavedQuote[]> {
   const marks = await rememberDeletedQuoteMark(id);
-  const ids = ((await persistGet<string[]>(QUOTE_IDS_KEY)) ?? []).filter(
+  const ids = (await loadQuoteIds()).filter(
     (x) => x !== id && deletedAtOf(marks, x) == null
   );
   await persistSet(QUOTE_IDS_KEY, ids);

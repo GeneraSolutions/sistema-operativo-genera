@@ -19,14 +19,13 @@ import {
   clearActiveQuote,
   deleteSavedQuote,
   loadSavedQuotes,
-  mergeQuotes,
   pinActiveQuote,
-  putQuoteLines,
   quoteDeskPath,
-  saveQuoteSnapshot,
   isAliadoQuote,
   type SavedQuote,
 } from "@/lib/saved-quotes";
+import { syncQuotes } from "@/lib/quote-sync";
+import { clearQuoteDraft } from "@/lib/quote-draft";
 import {
   OPEN_QUOTE_KEY,
   OPEN_VISIT_KEY,
@@ -121,7 +120,10 @@ export default function ArchivoPage() {
 
   useEffect(() => {
     refresh();
-    const localQuotes = loadSavedQuotes();
+    void syncQuotes({ uploadLegacy: true }).then((list) => {
+      if (list) setQuotes(list);
+      else setFlash("No se pudo actualizar el archivo desde el servidor.");
+    });
     const localVisits = loadSavedVisits();
     const localReports = loadSavedReports();
     void fetch("/api/archivo", {
@@ -129,7 +131,6 @@ export default function ArchivoPage() {
       headers: { "Content-Type": "application/json" },
       cache: "no-store",
       body: JSON.stringify({
-        quotes: localQuotes,
         visits: localVisits,
         reports: localReports,
       }),
@@ -137,20 +138,10 @@ export default function ArchivoPage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data) return;
-        const nextQuotes = mergeQuotes(loadSavedQuotes(), data.quotes ?? []);
         const nextVisits = mergeVisits(loadSavedVisits(), data.visits ?? []);
         const nextReports = mergeReports(loadSavedReports(), data.reports ?? []);
-        setQuotes(nextQuotes);
         setVisits(nextVisits);
         setReports(nextReports);
-        nextQuotes.forEach((q) => {
-          try {
-            saveQuoteSnapshot(q, { replaceLines: false });
-            if (q.quoteLines?.length) putQuoteLines(q.id, q.quoteLines);
-          } catch {
-            /* quota */
-          }
-        });
         nextVisits.forEach((v) => {
           try {
             saveVisitSnapshot({
@@ -270,6 +261,7 @@ export default function ArchivoPage() {
   function removeQuote(id: string) {
     if (!confirm("¿Quitar esta cotización del archivo?")) return;
     deleteSavedQuote(id);
+    clearQuoteDraft(id);
     void fetch(`/api/archivo?quote=${encodeURIComponent(id)}`, { method: "DELETE" });
     refresh();
     setFlash("Cotización eliminada del archivo.");

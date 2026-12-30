@@ -1,7 +1,8 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { QuoteSessionBanner, saveMessage, useQuoteSession } from "@/components/cotizador/QuoteSession";
+import { DEFAULT_TAX_CONFIG } from "@/lib/colombia-tax";
 import { AppShell } from "@/components/AppShell";
 import { ClientQuoteShare } from "@/components/cotizador/ClientQuoteShare";
 import { KitVoiceOrder } from "@/components/cotizador/KitVoiceOrder";
@@ -23,17 +24,14 @@ import {
 import { IVA_RATE } from "@/lib/pricing";
 import { saveProposal } from "@/lib/proposal-store";
 import {
-  ACTIVE_QUOTE_KEY,
+  catalogForQuote,
   loadSavedQuotes,
   mergeQuotes,
-  pinActiveQuote,
-  putQuoteLines,
   quotesForCotizador,
   quoteDeskPath,
-  saveQuoteSnapshot,
+  withQuoteCatalog,
   type SavedQuote,
 } from "@/lib/saved-quotes";
-import { OPEN_QUOTE_KEY } from "@/lib/saved-visits";
 import {
   buildServiceProposal,
   serviceQuoteTotals,
@@ -90,8 +88,8 @@ function localISODate(d = new Date()) {
 }
 
 function KitsInner() {
-  const searchParams = useSearchParams();
-  const router = useRouter();
+  const waitingRemote = useRef(false);
+  const [quoteCatalog, setQuoteCatalog] = useState<InventoryItem[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [customCats, setCustomCats] = useState<CustomCategory[]>([]);
   const [kits, setKits] = useState<SolarKit[]>([]);
@@ -106,13 +104,13 @@ function KitsInner() {
   const [clientCity, setClientCity] = useState("");
   const [chargeIva, setChargeIva] = useState(true);
   const [gain, setGain] = useState(20);
-  const [quoteId, setQuoteId] = useState("");
+
   const [commercialProposalId, setCommercialProposalId] = useState("");
   const [publishing, setPublishing] = useState(false);
-  const [savedQuotes, setSavedQuotes] = useState<SavedQuote[]>([]);
+  const [allQuotes, setAllQuotes] = useState<SavedQuote[]>([]);
   const [flash, setFlash] = useState("");
   const [showDoc, setShowDoc] = useState(false);
-  const [ready, setReady] = useState(false);
+
   const [warranties, setWarranties] = useState<SystemWarranties>(() => kitWarrantyDefaults());
   const [aliado, setAliado] = useState(false);
   const [sessionUser, setSessionUser] = useState<{ username: string; name: string } | null>(null);
@@ -128,49 +126,75 @@ function KitsInner() {
       .catch(() => null);
   }, []);
 
-  useEffect(() => {
-    const items = loadInventory();
-    setInventory(items);
-    setCustomCats(loadCustomCategories());
-    const stored = loadSolarKits(items);
-    setKits(stored);
-    const urlQuote = searchParams.get("quote");
-    if (urlQuote) {
-      const quote = loadSavedQuotes().find((row) => row.id === urlQuote && row.kind === "kits");
-      if (quote?.quoteLines?.length) {
-        const opened = kitFromQuote(quote, items);
-        setDraft(opened);
-        setActiveId(opened.id);
-        setQuoteId(quote.id);
-        setCommercialProposalId(quote.commercialProposalId ?? "");
-        setClientName(quote.clientName || "");
-        setClientCity(quote.clientCity || "");
-        setChargeIva(quote.chargeIva);
-        if (quote.warranties) setWarranties(cloneWarranties(quote.warranties));
-        setReady(true);
-        return;
-      }
-    }
-    setCommercialProposalId("");
-    setQuoteId("");
-    setClientName("");
-    setClientCity("");
-    const fromLastQuote = kitFromLatestMaterials(mergeQuotes(loadSavedQuotes(), []), items);
+  const catalog = useMemo(() => withQuoteCatalog(inventory, quoteCatalog), [inventory, quoteCatalog]);
+  const savedQuotes = quotesForCotizador(allQuotes, {
+    aliado,
+    username: sessionUser?.username,
+    kind: "kits",
+  });
+
+  function openLatest(list: SavedQuote[], items: InventoryItem[], stored: SolarKit[]) {
+    const fromLastQuote = kitFromLatestMaterials(mergeQuotes(list, []), items);
     const opening = fromLastQuote ?? (stored[0] ? structuredClone(stored[0]) : null);
     setDraft(opening);
     setActiveId(opening?.id ?? null);
-    setReady(true);
-  }, [searchParams]);
+  }
 
-  useEffect(() => {
-    setSavedQuotes(
-      quotesForCotizador(loadSavedQuotes(), {
-        aliado,
-        username: sessionUser?.username,
-        kind: "kits",
-      })
-    );
-  }, [aliado, sessionUser]);
+  const session = useQuoteSession({
+    desk: "kits",
+    snapshot: () => snapshotCurrent(),
+    extra: () => draft,
+    prepare: () => {
+      const items = loadInventory();
+      setInventory(items);
+      setCustomCats(loadCustomCategories());
+      setKits(loadSolarKits(items));
+    },
+    onList: setAllQuotes,
+    onRemoteList: (list) => {
+      // Sin copia local, la lista base llega del servidor.
+      if (waitingRemote.current && list.some((q) => q.kind === "kits")) {
+        waitingRemote.current = false;
+        const items = loadInventory();
+        openLatest(list, items, loadSolarKits(items));
+      }
+    },
+    onSettings: () => {
+      const items = loadInventory();
+      setInventory(items);
+      setCustomCats(loadCustomCategories());
+      setKits(loadSolarKits(items));
+    },
+    load: (quote, saved) => {
+      waitingRemote.current = false;
+      const items = withQuoteCatalog(loadInventory(), quote.catalogItems);
+      const kept = saved?.extra as SolarKit | undefined;
+      const opened = kept?.lines ? kept : kitFromQuote(quote, items);
+      setQuoteCatalog(quote.catalogItems ?? []);
+      setDraft(opened);
+      setActiveId(opened.id);
+      setCommercialProposalId(quote.commercialProposalId ?? "");
+      setClientName(quote.clientName || "");
+      setClientCity(quote.clientCity || "");
+      setChargeIva(quote.chargeIva);
+      setWarranties(quote.warranties ? cloneWarranties(quote.warranties) : kitWarrantyDefaults());
+      setShowDoc(false);
+    },
+    startNew: () => {
+      const items = loadInventory();
+      const local = loadSavedQuotes();
+      waitingRemote.current = !local.some((q) => q.kind === "kits");
+      setQuoteCatalog([]);
+      setCommercialProposalId("");
+      setClientName("");
+      setClientCity("");
+      setChargeIva(true);
+      setWarranties(kitWarrantyDefaults());
+      setShowDoc(false);
+      openLatest(local, items, loadSolarKits(items));
+    },
+  });
+  const ready = session.ready;
 
   const grouped = groupInventoryByCategory(
     inventory.filter((item) => item.active !== false),
@@ -180,13 +204,14 @@ function KitsInner() {
 
   const quoteLines = useMemo(() => (draft ? kitToQuoteLines(draft) : []), [draft]);
   const priced = useMemo(() => {
-    const base = serviceQuoteTotals(quoteLines, inventory, {
+    const base = serviceQuoteTotals(quoteLines, catalog, {
+      taxConfig: DEFAULT_TAX_CONFIG,
       chargeIva: true,
       clientWithholds: false,
       clientGranContribuyente: false,
     });
     return applyClientTotals(base, draft?.lines ?? []);
-  }, [quoteLines, inventory, draft?.lines]);
+  }, [quoteLines, catalog, draft?.lines]);
   const totals = useMemo(() => (chargeIva ? priced : withoutProjectIva(priced)), [priced, chargeIva]);
   const equipmentKeys = useMemo(
     () => new Set((draft?.lines ?? []).filter((line) => line.itemId).map((line) => line.key)),
@@ -207,7 +232,7 @@ function KitsInner() {
   const proposal = useMemo(() => {
     if (!draft || !quoteLines.length) return null;
     const built = buildServiceProposal({
-      id: quoteId || undefined,
+      id: session.id() || undefined,
       issuedAt: localISODate(),
       validUntilDays: 15,
       clientName: clientName || "Cliente",
@@ -217,7 +242,7 @@ function KitsInner() {
       serviceDescription: draft.investmentText?.trim() || kitInvestmentText(draft.sizeLabel || ""),
       warranties,
     });
-    const supply = kitSupplyPower(draft.lines, inventory);
+    const supply = kitSupplyPower(draft.lines, catalog);
     const householdLoads = draft.householdLoads ?? [];
     return {
       ...built,
@@ -231,12 +256,15 @@ function KitsInner() {
         .map((row) => ({ id: row.id, label: row.label.trim(), qty: row.qty })),
       kitLoadNote: householdNote(supply.inverterKw, supply.batteryKwh, householdLoads),
     };
-  }, [draft, quoteLines.length, quoteId, clientName, clientCity, totals, warranties, inventory]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, quoteLines.length, clientName, clientCity, totals, warranties, catalog]);
 
   function choose(kit: SolarKit) {
+    waitingRemote.current = false;
+    session.restart();
+    setQuoteCatalog([]);
     setActiveId(kit.id);
     setDraft(structuredClone(kit));
-    setQuoteId("");
     setCommercialProposalId("");
     setShowDoc(false);
     setFlash("");
@@ -371,30 +399,32 @@ function KitsInner() {
       ? kits.map((kit) => (kit.id === draft.id ? draft : kit))
       : [draft, ...kits];
     setKits(next);
-    saveSolarKits(next);
+    saveSolarKits(next, kits);
     setActiveId(draft.id);
-    setFlash("Kit guardado en este equipo.");
+    setFlash("Kit guardado. Se verá en sus otros equipos.");
     window.setTimeout(() => setFlash(""), 3500);
   }
 
   function createBlank() {
     const kit = emptySolarKit();
+    waitingRemote.current = false;
+    session.restart();
+    setQuoteCatalog([]);
     setDraft(kit);
     setActiveId(kit.id);
-    setQuoteId("");
     setCommercialProposalId("");
     setShowDoc(false);
   }
 
-  async function saveQuote(opts?: { publishedId?: string; quiet?: boolean }) {
-    if (!draft || !proposal) return;
-    const id = quoteId || crypto.randomUUID();
-    const quote: SavedQuote = {
-      id,
+  function snapshotCurrent(): SavedQuote | null {
+    if (!draft) return null;
+    return {
+      id: session.id(),
+      catalogItems: catalogForQuote(quoteLines, catalog),
       kind: "kits",
       name: `${draft.name} · ${clientName || "Cliente"}`,
       savedAt: new Date().toISOString(),
-      serviceDescription: proposal.serviceDescription,
+      serviceDescription: draft.investmentText?.trim() || kitInvestmentText(draft.sizeLabel || ""),
       kitSizeLabel: draft.sizeLabel,
       kitLoads: draft.householdLoads,
       clientName: clientName || "Cliente",
@@ -425,7 +455,7 @@ function KitsInner() {
         protectionAc: 0,
       },
       quoteLines,
-      commercialProposalId: opts?.publishedId || commercialProposalId || undefined,
+      commercialProposalId: commercialProposalId || undefined,
       qtyLocked: true,
       warranties: cloneWarranties(warranties),
       toggles,
@@ -433,58 +463,18 @@ function KitsInner() {
       savedBy: sessionUser?.username,
       savedByName: sessionUser?.name,
     };
-    try {
-      const saved = saveQuoteSnapshot(quote, { replaceLines: true });
-      putQuoteLines(saved.id, quoteLines);
-      pinActiveQuote(saved.id);
-      sessionStorage.setItem(OPEN_QUOTE_KEY, saved.id);
-      sessionStorage.setItem(ACTIVE_QUOTE_KEY, saved.id);
-      saveProposal({ ...proposal, id: saved.id });
-      setQuoteId(saved.id);
-      const url = new URL(window.location.href);
-      url.searchParams.set("quote", saved.id);
-      router.replace(`${url.pathname}${url.search}`, { scroll: false });
-      const res = await fetch("/api/archivo", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quote: saved }),
-      });
-      if (res.ok) {
-        const data = await res.json().catch(() => null);
-        if (data?.quotes) {
-          const merged = mergeQuotes(loadSavedQuotes(), data.quotes);
-          merged.forEach((row) => {
-            try {
-              saveQuoteSnapshot(row, { replaceLines: false });
-            } catch {
-              /* quota */
-            }
-          });
-          saveQuoteSnapshot(saved, { replaceLines: true });
-          putQuoteLines(saved.id, quoteLines);
-        }
-      }
-      setSavedQuotes(
-        quotesForCotizador(loadSavedQuotes(), {
-          aliado,
-          username: sessionUser?.username,
-          kind: "kits",
-        })
-      );
-      if (!opts?.quiet) {
-        setShowDoc(true);
-        setFlash(
-          res.ok
-            ? "Cotización del kit guardada."
-            : "Quedó en este equipo. No llegó al servidor."
-        );
-        window.setTimeout(() => setFlash(""), 4000);
-      }
-    } catch {
-      if (!opts?.quiet) {
-        setFlash("No se pudo guardar la cotización.");
-        window.setTimeout(() => setFlash(""), 4000);
-      }
+  }
+
+  async function saveQuote(opts?: { publishedId?: string; quiet?: boolean }) {
+    if (!draft || !proposal) return;
+    waitingRemote.current = false;
+    const result = await session.save(opts?.publishedId ? { commercialProposalId: opts.publishedId } : undefined);
+    if (!result) return;
+    saveProposal({ ...proposal, id: result.quote.id });
+    if (!opts?.quiet || result.status !== "saved") {
+      if (result.status === "saved" || result.status === "pending") setShowDoc(true);
+      setFlash(saveMessage(result, "Cotización del kit guardada."));
+      window.setTimeout(() => setFlash(""), result.status === "saved" ? 4000 : 9000);
     }
   }
 
@@ -524,13 +514,18 @@ function KitsInner() {
 
   const equipment = draft?.lines.filter((line) => line.itemId) ?? [];
   const commercial = draft?.lines.filter((line) => !line.itemId) ?? [];
-  const missing = equipment.filter((line) => line.missing || !inventory.some((item) => item.id === line.itemId));
+  const missing = equipment.filter((line) => line.missing || !catalog.some((item) => item.id === line.itemId));
 
   return (
     <AppShell
       title="Kits solares"
       subtitle="Elija un kit, pídalo por voz o sume equipos, mano de obra, logística, viáticos y ganancia."
     >
+      <QuoteSessionBanner
+        session={session}
+        onCopy={() => setCommercialProposalId("")}
+        onSaved={(r) => setFlash(saveMessage(r, "Cotización del kit guardada."))}
+      />
       {!ready ? <p className="text-sm text-[#4d5c55]">Cargando kits…</p> : null}
       <div className="grid gap-3 md:grid-cols-2">
         {kits.map((kit) => (
@@ -944,9 +939,10 @@ function KitsInner() {
               <button
                 type="button"
                 className="rounded-xl bg-[#0f3d2e] px-4 py-2.5 text-sm font-semibold text-white"
+                disabled={session.busy}
                 onClick={() => void saveQuote()}
               >
-                Guardar cotización
+                {session.busy ? "Guardando…" : "Guardar cotización"}
               </button>
               <button
                 type="button"
@@ -1054,6 +1050,13 @@ function insertBeforeCommercial(lines: SolarKitLine[], line: SolarKitLine): Sola
   return [...lines.slice(0, index), line, ...lines.slice(index)];
 }
 
+function kitNameFromQuote(quote: SavedQuote): string {
+  let name = quote.name || "Kit solar";
+  const suffix = ` · ${quote.clientName || "Cliente"}`;
+  while (name.endsWith(suffix) && name.length > suffix.length) name = name.slice(0, -suffix.length);
+  return name;
+}
+
 function kitFromQuote(quote: SavedQuote, inventory: InventoryItem[]): SolarKit {
   const lines = (quote.quoteLines ?? []).map((line) => ({
     key: line.key,
@@ -1068,7 +1071,7 @@ function kitFromQuote(quote: SavedQuote, inventory: InventoryItem[]): SolarKit {
   const power = kitSupplyPower(lines, inventory);
   return {
     id: `quote-${quote.id}`,
-    name: quote.name || "Kit solar",
+    name: kitNameFromQuote(quote),
     kwp: quote.systemKwp || 0,
     sizeLabel: quote.kitSizeLabel || (quote.systemKwp ? `${quote.systemKwp} kW` : ""),
     investmentText: quote.serviceDescription || "",

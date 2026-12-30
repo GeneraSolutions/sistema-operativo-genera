@@ -17,6 +17,8 @@ import {
   type AppModule,
   type Role,
 } from "@/lib/auth/roles";
+import { SETTINGS_DIRTY_EVENT } from "@/lib/shared-settings-queue";
+import { syncSharedSettings } from "@/lib/shared-settings-sync";
 
 const NAV: {
   href: string;
@@ -77,6 +79,25 @@ export function AppShell({
         }
       })
       .catch(() => null);
+  }, []);
+
+  useEffect(() => {
+    let timer = 0;
+    const push = () => {
+      window.clearTimeout(timer);
+      // La segunda pasada sube lo que cambió durante la primera.
+      timer = window.setTimeout(() => {
+        void syncSharedSettings().then(() => syncSharedSettings());
+      }, 700);
+    };
+    void syncSharedSettings();
+    window.addEventListener(SETTINGS_DIRTY_EVENT, push);
+    window.addEventListener("online", push);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(SETTINGS_DIRTY_EVENT, push);
+      window.removeEventListener("online", push);
+    };
   }, []);
 
   const nav = useMemo(

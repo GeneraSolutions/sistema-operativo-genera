@@ -43,7 +43,7 @@ export function storageJsonPath(folder: string, name: string): string {
   return `${folder.replace(/^\/+|\/+$/g, "")}/${safe}.json`;
 }
 
-export async function storageGetJson<T>(path: string): Promise<T | null> {
+export async function storageGetJson<T>(path: string, strict = false): Promise<T | null> {
   const safePath = path
     .split("/")
     .map((part) => encodeURIComponent(part))
@@ -59,12 +59,23 @@ export async function storageGetJson<T>(path: string): Promise<T | null> {
         Pragma: "no-cache",
       },
     });
-    if (res.status === 400 || res.status === 404) return null;
-    if (!res.ok) return null;
+    if (res.status === 404) return null;
+    if (res.status === 400) {
+      // Supabase responde 400 cuando el objeto no existe.
+      if (!strict) return null;
+      const detail = await res.text().catch(() => "");
+      if (/not.?found|404|NoSuchKey/i.test(detail)) return null;
+      throw new Error(`Supabase Storage (lectura): 400`);
+    }
+    if (!res.ok) {
+      if (strict) throw new Error(`Supabase Storage (lectura): ${res.status}`);
+      return null;
+    }
     const text = await res.text();
     if (!text) return null;
     return JSON.parse(text) as T;
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return null;
   }
 }

@@ -209,7 +209,7 @@ export function compactClientParty(party?: ClientParty | null): ClientParty | un
     party.email ||
     party.phone ||
     party.address;
-  if (!hasIdentity && !party.photos.length) return undefined;
+  if (!hasIdentity && !party.photos?.length) return undefined;
   return {
     ...party,
     photos: [],

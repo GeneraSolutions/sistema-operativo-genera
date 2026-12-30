@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { QuoteSessionBanner, saveMessage, useQuoteSession } from "@/components/cotizador/QuoteSession";
 import { AppShell } from "@/components/AppShell";
 import { ClientIdFields } from "@/components/ClientIdFields";
 import { ClientRutPanel } from "@/components/ClientRutPanel";
@@ -21,6 +21,7 @@ import {
 import {
   DEFAULT_TAX_CONFIG,
   loadTaxConfig,
+  taxConfigForQuote,
   type ColombiaTaxConfig,
 } from "@/lib/colombia-tax";
 import { saleFromCost } from "@/lib/eng-labor-addons";
@@ -45,22 +46,12 @@ import {
   loadInventory,
 } from "@/lib/inventory";
 import {
-  ACTIVE_QUOTE_KEY,
-  getStoredQuoteLines,
-  loadSavedQuotes,
-  mergeQuotes,
-  pinActiveQuote,
-  putQuoteLines,
+  catalogForQuote,
   quotesForCotizador,
-  saveQuoteSnapshot,
+  resolveQuoteLines,
+  withQuoteCatalog,
   type SavedQuote,
 } from "@/lib/saved-quotes";
-import { OPEN_QUOTE_KEY } from "@/lib/saved-visits";
-import {
-  clearQuoteDraft,
-  loadQuoteDraft,
-  saveQuoteDraft,
-} from "@/lib/quote-draft";
 import {
   blankServiceWarranties,
   cloneWarranties,
@@ -95,41 +86,25 @@ const field =
 const DEFAULT_SERVICE_DESCRIPTION =
   "Instalación de sistema fotovoltaico según visita y alcance acordado con el cliente.";
 
-function serviceDraftHasWork(quote: SavedQuote) {
-  const name = (quote.clientName || "").trim();
-  const blank = blankServiceWarranties();
-  const warrantiesChanged = Boolean(
-    quote.warranties &&
-      ((quote.warranties.notes || "").trim() ||
-        quote.warranties.items.length !== blank.items.length ||
-        quote.warranties.items.some((item, index) => {
-          const base = blank.items[index];
-          if (!base) return true;
-          return (
-            item.enabled !== base.enabled ||
-            item.label !== base.label ||
-            item.years !== base.years ||
-            item.detail !== base.detail
-          );
-        }))
-  );
-  return Boolean(
-    (name && name !== "Cliente") ||
-      (quote.clientPhone || "").trim() ||
-      (quote.clientEmail || "").trim() ||
-      (quote.clientAddress || "").trim() ||
-      (quote.clientCity || "").trim() ||
-      (quote.clientNit || "").trim() ||
-      (quote.quoteLines || []).length ||
-      (quote.particularTerms || []).length ||
-      (quote.serviceDescription || "").trim() !== DEFAULT_SERVICE_DESCRIPTION ||
-      warrantiesChanged
-  );
-}
+const DEFAULT_TOGGLES: ProposalToggles = {
+  showTir: false,
+  showRoiPayback: false,
+  showDeductionLey1715: false,
+  showIvaAranceles: false,
+  showDepreciacion: false,
+  showCharts: false,
+  deliverables: {
+    fichas: false,
+    explicacion: false,
+    manual: false,
+    "primera-factura": false,
+    certificado: false,
+    contrato: false,
+  },
+};
 
 function CotizadorServiciosInner() {
-  const searchParams = useSearchParams();
-  const router = useRouter();
+  const [quoteCatalog, setQuoteCatalog] = useState<InventoryItem[]>([]);
   const [sessionUser, setSessionUser] = useState<{
     username: string;
     name: string;
@@ -176,27 +151,9 @@ function CotizadorServiciosInner() {
   const [linkFlash, setLinkFlash] = useState("");
   const [publishingLink, setPublishingLink] = useState(false);
   const [commercialProposalId, setCommercialProposalId] = useState("");
-  const [hydrated, setHydrated] = useState(false);
-  const [recoveredDraft, setRecoveredDraft] = useState(false);
-  const restoredDraft = useRef(false);
-  const [toggles, setToggles] = useState<ProposalToggles>({
-    showTir: false,
-    showRoiPayback: false,
-    showDeductionLey1715: false,
-    showIvaAranceles: false,
-    showDepreciacion: false,
-    showCharts: false,
-    deliverables: {
-      fichas: false,
-      explicacion: false,
-      manual: false,
-      "primera-factura": false,
-      certificado: false,
-      contrato: false,
-    },
-  });
-  const editingQuoteId = useRef<string | undefined>(undefined);
+  const [toggles, setToggles] = useState<ProposalToggles>(DEFAULT_TOGGLES);
 
+  const catalog = useMemo(() => withQuoteCatalog(inventory, quoteCatalog), [inventory, quoteCatalog]);
   const visibleQuotes = quotesForCotizador(savedQuotes, {
     aliado,
     username: sessionUser?.username,
@@ -245,152 +202,29 @@ function CotizadorServiciosInner() {
       .catch(() => null);
   }, []);
 
-  useEffect(() => {
-    const items = loadInventory();
-    setInventory(items);
-    setCustomCats(loadCustomCategories());
-    setTaxConfig(loadTaxConfig());
-    const urlQuote = searchParams.get("quote");
-    let openId: string | null =
-      urlQuote ||
-      (typeof window !== "undefined"
-        ? sessionStorage.getItem(OPEN_QUOTE_KEY) ||
-          sessionStorage.getItem(ACTIVE_QUOTE_KEY)
-        : null);
-    const localQuotes = loadSavedQuotes();
-    for (const q of localQuotes) {
-      if (q.quoteLines?.length) putQuoteLines(q.id, q.quoteLines);
-    }
-    setSavedQuotes(localQuotes);
-    if (openId) {
-      const requestedId = openId;
-      const q = localQuotes.find((row) => row.id === requestedId);
-      if (q?.kind === "kits") {
-        if (urlQuote) {
-          window.location.replace(
-            `/cotizador/kits?quote=${encodeURIComponent(requestedId)}`
-          );
-          return;
-        }
-        openId = null;
-      }
-      const otherDesk =
-        q?.kind === "equipos" ||
-        q?.kind === "kits" ||
-        q?.kind === "epc" ||
-        Boolean(q && !q.kind && q.systemKwp);
-      if (otherDesk && urlQuote) {
-        window.location.replace(
-          q?.kind === "equipos"
-            ? `/cotizador/equipos?quote=${encodeURIComponent(requestedId)}`
-            : `/cotizador?quote=${encodeURIComponent(requestedId)}`
-        );
-        return;
-      }
-      if (otherDesk) openId = null;
-      else if (q?.kind === "servicios") loadQuote(q, items);
-    }
-    const draft = loadQuoteDraft("servicios");
-    const draftIsService =
-      draft?.quote &&
-      (draft.quote.kind === "servicios" || draft.quote.kind == null);
-    const restoreDraft =
-      Boolean(draftIsService) &&
-      Boolean(draft && serviceDraftHasWork(draft.quote)) &&
-      (!urlQuote || draft?.quote.id === urlQuote || !openId);
-    if (restoreDraft && draft) {
-      loadQuote(draft.quote, items, draft.quote.quoteLines ?? []);
-      restoredDraft.current = true;
-      setRecoveredDraft(true);
-      openId = draft.quote.id;
-    }
-    void fetch("/api/archivo", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!data?.quotes) return;
-        const merged = mergeQuotes(loadSavedQuotes(), data.quotes);
-        merged.forEach((row) => {
-          try {
-            saveQuoteSnapshot(row, { replaceLines: false });
-          } catch {
-            /* quota */
-          }
-        });
-        setSavedQuotes(merged);
-        if (openId && !restoredDraft.current) {
-          const q = merged.find((row) => row.id === openId);
-          if (q?.kind === "servicios") loadQuote(q, items);
-        }
-      });
-    setHydrated(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const snapshotRef = useRef<() => SavedQuote>(() => undefined as never);
-  snapshotRef.current = () => snapshotCurrent();
-
-  function flushServiceDraft() {
-    try {
-      const quote = snapshotRef.current();
-      if (!serviceDraftHasWork(quote)) return;
-      saveQuoteDraft(quote, null, "servicios");
-    } catch {
-      /* el borrador nunca debe romper la pantalla */
-    }
-  }
-
-  useEffect(() => {
-    if (!hydrated) return;
-    flushServiceDraft();
-    // El borrador se escribe al momento: si la pantalla cae, Reintentar lo recupera.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    hydrated,
-    clientName,
-    clientCity,
-    clientEmail,
-    clientPhone,
-    clientAddress,
-    clientNit,
-    clientDv,
-    clientIdType,
-    clientParty,
-    chargeIva,
-    clientWithholds,
-    clientGranContribuyente,
-    validUntilDays,
-    issuedAt,
-    advancePercent,
-    paymentKind,
-    particularTerms,
-    warranties,
-    serviceDescription,
-    quoteLines,
-    commercialProposalId,
-    toggles,
-    partnerCompanyName,
-    partnerLogoDataUrl,
-  ]);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    const flush = () => flushServiceDraft();
-    window.addEventListener("pagehide", flush);
-    document.addEventListener("visibilitychange", flush);
-    return () => {
-      flush();
-      window.removeEventListener("pagehide", flush);
-      document.removeEventListener("visibilitychange", flush);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrated]);
+  const session = useQuoteSession({
+    desk: "servicios",
+    snapshot: () => snapshotCurrent(),
+    onList: setSavedQuotes,
+    prepare: () => {
+      setInventory(loadInventory());
+      setCustomCats(loadCustomCategories());
+    },
+    onSettings: ({ untouched, current }) => {
+      setInventory(loadInventory());
+      setCustomCats(loadCustomCategories());
+      if (untouched && !current?.taxConfig) setTaxConfig(loadTaxConfig());
+    },
+    load: (q) => loadQuote(q),
+    startNew: () => startBlankServiceQuote(),
+  });
+  const hydrated = session.ready;
 
   function startBlankServiceQuote() {
-    clearQuoteDraft("servicios");
-    restoredDraft.current = false;
-    setRecoveredDraft(false);
-    editingQuoteId.current = undefined;
-    setClientName("");
+    setTaxConfig(loadTaxConfig());
+    setQuoteCatalog([]);
+    setToggles(DEFAULT_TOGGLES);
+    setLinkFlash("");    setClientName("");
     setClientCity("");
     setClientEmail("");
     setClientPhone("");
@@ -412,14 +246,11 @@ function CotizadorServiciosInner() {
     setQuoteLines([]);
     setCommercialProposalId("");
     setOpenLineKey(null);
-    const url = new URL(window.location.href);
-    url.searchParams.delete("quote");
-    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
   }
 
   const totals = useMemo(
     () =>
-      serviceQuoteTotals(quoteLines, inventory, {
+      serviceQuoteTotals(quoteLines, catalog, {
         chargeIva,
         clientWithholds,
         clientGranContribuyente,
@@ -427,7 +258,7 @@ function CotizadorServiciosInner() {
       }),
     [
       quoteLines,
-      inventory,
+      catalog,
       chargeIva,
       clientWithholds,
       clientGranContribuyente,
@@ -568,22 +399,19 @@ function CotizadorServiciosInner() {
     setAddItemId("");
   }
 
-  function loadQuote(
-    q: SavedQuote,
-    items?: InventoryItem[],
-    linesOverride?: QuoteLineInput[]
-  ) {
-    editingQuoteId.current = q.id;
-    pinActiveQuote(q.id);
-    setClientName(q.clientName);
-    setClientCity(q.clientCity);
+  function loadQuote(q: SavedQuote) {
+    setQuoteCatalog(q.catalogItems ?? []);
+    setTaxConfig(taxConfigForQuote(q));
+    setLinkFlash("");
+    setClientName(q.clientName || "");
+    setClientCity(q.clientCity || "");
     setClientEmail(q.clientEmail || "");
     setClientPhone(q.clientPhone || "");
     setClientAddress(q.clientAddress || "");
     setClientNit(q.clientNit || "");
     setClientDv(q.clientDv || "");
     setClientIdType(q.clientIdType || q.clientParty?.idType || "nit");
-    if (q.clientParty) setClientParty({ ...emptyClientParty(), ...q.clientParty });
+    setClientParty({ ...emptyClientParty(), ...(q.clientParty ?? {}) });
     setClientWithholds(q.clientWithholds ?? false);
     setClientGranContribuyente(q.clientGranContribuyente ?? false);
     setChargeIva(q.chargeIva);
@@ -596,23 +424,21 @@ function CotizadorServiciosInner() {
         : "two_shot"
     );
     setCommercialProposalId(q.commercialProposalId ?? "");
-    if (q.toggles) setToggles(q.toggles);
+    setToggles(q.toggles ?? DEFAULT_TOGGLES);
     setWarranties(serviceWarrantiesFromSaved(q.warranties));
     setParticularTerms(q.particularTerms ?? []);
     if (q.partnerCompanyName) setPartnerCompanyName(q.partnerCompanyName);
     if (q.partnerLogoDataUrl) setPartnerLogoDataUrl(q.partnerLogoDataUrl);
     setServiceDescription(q.serviceDescription || DEFAULT_SERVICE_DESCRIPTION);
-    const lines =
-      linesOverride ?? getStoredQuoteLines(q.id) ?? q.quoteLines ?? [];
-    setQuoteLines(lines.slice(0, MAX_SERVICE_LINES));
+    setQuoteLines((resolveQuoteLines(q) ?? []).slice(0, MAX_SERVICE_LINES));
     setOpenLineKey(null);
-    void items;
   }
 
   function snapshotCurrent(name?: string): SavedQuote {
-    if (!editingQuoteId.current) editingQuoteId.current = crypto.randomUUID();
     return {
-      id: editingQuoteId.current,
+      id: session.id(),
+      taxConfig,
+      catalogItems: catalogForQuote(quoteLines, catalog),
       kind: "servicios",
       name:
         name ||
@@ -673,49 +499,11 @@ function CotizadorServiciosInner() {
     };
   }
 
-  async function persistQuote(q: SavedQuote) {
-    try {
-      editingQuoteId.current = q.id;
-      const saved = saveQuoteSnapshot({ ...q, qtyLocked: true }, { replaceLines: true });
-      putQuoteLines(saved.id, saved.quoteLines ?? []);
-      pinActiveQuote(saved.id);
-      sessionStorage.setItem(OPEN_QUOTE_KEY, saved.id);
-      const url = new URL(window.location.href);
-      url.searchParams.set("quote", saved.id);
-      router.replace(`${url.pathname}${url.search}`, { scroll: false });
-      setSavedQuotes(loadSavedQuotes());
-      const res = await fetch("/api/archivo", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quote: saved }),
-      });
-      if (res.ok) {
-        const data = await res.json().catch(() => null);
-        if (data?.quotes) {
-          const merged = mergeQuotes(loadSavedQuotes(), data.quotes);
-          merged.forEach((row) => {
-            try {
-              saveQuoteSnapshot(row, { replaceLines: false });
-            } catch {
-              /* quota */
-            }
-          });
-          saveQuoteSnapshot(saved, { replaceLines: true });
-          putQuoteLines(saved.id, saved.quoteLines ?? []);
-          setSavedQuotes(loadSavedQuotes());
-        }
-      }
-      clearQuoteDraft("servicios");
-      setRecoveredDraft(false);
-      setSaveFlash(
-        res.ok
-          ? "Cotización de servicios guardada."
-          : "Se guardó en este equipo, pero no llegó al servidor."
-      );
-    } catch {
-      setSaveFlash("No se pudo guardar.");
-    }
-    window.setTimeout(() => setSaveFlash(""), 4000);
+  async function persistQuote(patch?: Partial<SavedQuote>) {
+    const result = await session.save(patch);
+    if (!result) return;
+    setSaveFlash(saveMessage(result, "Cotización de servicios guardada."));
+    window.setTimeout(() => setSaveFlash(""), result.status === "saved" ? 4000 : 9000);
   }
 
   async function publishCommercial(opts?: {
@@ -760,10 +548,7 @@ function CotizadorServiciosInner() {
       setPublishingLink(false);
     }
     setCommercialProposalId(id);
-    const saved = snapshotCurrent();
-    saved.commercialProposalId = id;
-    saved.toggles = nextToggles;
-    void persistQuote(saved);
+    void persistQuote({ commercialProposalId: id, toggles: nextToggles });
     const path =
       opts?.doc === "contrato"
         ? `/propuesta/epc/${id}/contrato`
@@ -793,12 +578,16 @@ function CotizadorServiciosInner() {
       subtitle="Instalación, cargadores u otros · descripción libre + inventario"
       actions={
         <>
+          <button type="button" className="os-btn os-btn-ghost" onClick={() => session.startNew()}>
+            Nueva cotización
+          </button>
           <button
             type="button"
             className="os-btn os-btn-primary"
-            onClick={() => void persistQuote(snapshotCurrent())}
+            disabled={session.busy}
+            onClick={() => void persistQuote()}
           >
-            Guardar cotización
+            {session.busy ? "Guardando…" : "Guardar cotización"}
           </button>
           <button
             type="button"
@@ -811,31 +600,11 @@ function CotizadorServiciosInner() {
         </>
       }
     >
-      {recoveredDraft ? (
-        <div className="os-alert print:hidden mb-3" data-tone="info" role="status">
-          <div>
-            <p className="os-alert-title">Recuperamos tu cotización en curso</p>
-            <p className="os-alert-text">
-              Se guarda sola mientras trabajas. Si prefieres empezar de cero, usa el botón.{" "}
-              <button
-                type="button"
-                className="font-semibold underline"
-                onClick={() => startBlankServiceQuote()}
-              >
-                Empezar en blanco
-              </button>{" "}
-              ·{" "}
-              <button
-                type="button"
-                className="font-semibold underline"
-                onClick={() => setRecoveredDraft(false)}
-              >
-                Entendido
-              </button>
-            </p>
-          </div>
-        </div>
-      ) : null}
+      <QuoteSessionBanner
+        session={session}
+        onCopy={() => setCommercialProposalId("")}
+        onSaved={(r) => setSaveFlash(saveMessage(r, "Cotización de servicios guardada."))}
+      />
       {saveFlash ? <p className="mb-3 text-sm text-[#1f6b45]">{saveFlash}</p> : null}
       {commercialProposalId ? <ClientQuoteShare proposalId={commercialProposalId} /> : null}
       {linkFlash ? <p className="mb-3 text-sm text-[#1f6b45]">{linkFlash}</p> : null}
@@ -848,7 +617,7 @@ function CotizadorServiciosInner() {
               key={q.id}
               type="button"
               className="mr-2 underline"
-              onClick={() => loadQuote(q)}
+              onClick={() => session.switchTo(q.id)}
             >
               {q.name}
             </button>

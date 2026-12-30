@@ -1,3 +1,6 @@
+import { safeSet } from "@/lib/safe-storage";
+import { queueSettings, stamped } from "@/lib/shared-settings-queue";
+
 export interface WarrantyItem {
   id: string;
   label: string;
@@ -166,11 +169,12 @@ export function loadCompanyWarranties(): SystemWarranties {
   }
 }
 
+export function writeCompanyWarrantiesLocal(warranties: SystemWarranties): void {
+  safeSet(COMPANY_KEY, JSON.stringify(cloneWarranties(warranties)));
+}
+
 export function saveCompanyWarranties(warranties: SystemWarranties): void {
   if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(COMPANY_KEY, JSON.stringify(cloneWarranties(warranties)));
-  } catch {
-    /* quota */
-  }
+  writeCompanyWarrantiesLocal(warranties);
+  queueSettings({ warranties: stamped(cloneWarranties(warranties)) });
 }

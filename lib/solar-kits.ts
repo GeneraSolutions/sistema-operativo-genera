@@ -3,6 +3,9 @@ import type { QuoteLineInput } from "@/lib/quote-engine";
 import type { InventoryItem } from "@/types/inventory";
 import type { CommercialLine } from "@/types/proposal";
 
+import { safeSet } from "@/lib/safe-storage";
+import { diffById, queueSettings } from "@/lib/shared-settings-queue";
+
 const KEY = "genera.solar-kits.v1";
 
 export interface SolarKitLine {
@@ -221,7 +224,7 @@ export function loadSolarKits(inventory: InventoryItem[]): SolarKit[] {
     const raw = localStorage.getItem(KEY);
     if (!raw) {
       const seed = buildSeedKits(inventory).map((kit) => fillKitText(kit, inventory));
-      localStorage.setItem(KEY, JSON.stringify(seed));
+      writeSolarKitsLocal(seed);
       return seed;
     }
     const parsed = JSON.parse(raw) as SolarKit[];
@@ -234,8 +237,17 @@ export function loadSolarKits(inventory: InventoryItem[]): SolarKit[] {
   }
 }
 
-export function saveSolarKits(kits: SolarKit[]): void {
-  localStorage.setItem(KEY, JSON.stringify(kits));
+export function writeSolarKitsLocal(kits: SolarKit[]): void {
+  safeSet(KEY, JSON.stringify(kits));
+}
+
+export function seedSolarKits(inventory: InventoryItem[]): SolarKit[] {
+  return buildSeedKits(inventory).map((kit) => fillKitText(kit, inventory));
+}
+
+export function saveSolarKits(kits: SolarKit[], before: SolarKit[] = []): void {
+  writeSolarKitsLocal(kits);
+  queueSettings({ kits: diffById(before, kits) });
 }
 
 export function kitToQuoteLines(kit: SolarKit): QuoteLineInput[] {

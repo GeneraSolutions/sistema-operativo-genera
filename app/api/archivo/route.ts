@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  loadArchivoDeletedQuotes,
   loadArchivoGastos,
+  loadArchivoQuote,
+  patchArchivoQuoteTerms,
+  writeArchivoQuote,
   loadArchivoLeads,
   loadArchivoObras,
   loadArchivoPlants,
@@ -19,7 +23,6 @@ import {
   upsertArchivoLeads,
   upsertArchivoObras,
   upsertArchivoPlants,
-  upsertArchivoQuote,
   upsertArchivoQuotes,
   upsertArchivoReport,
   upsertArchivoReports,
@@ -68,10 +71,21 @@ function ownAliadoQuotes(
   );
 }
 
+async function quotesPayload(session: { id: string; username: string }, aliado: boolean) {
+  const [quotes, deletedQuotes] = await Promise.all([
+    loadArchivoQuotes(),
+    loadArchivoDeletedQuotes(),
+  ]);
+  return {
+    quotes: aliado ? ownAliadoQuotes(quotes, session) : quotes,
+    deletedQuotes,
+  };
+}
+
 async function payload(session: { id: string; username: string }, aliado: boolean) {
   if (aliado) {
     return {
-      quotes: ownAliadoQuotes(await loadArchivoQuotes(), session),
+      ...(await quotesPayload(session, true)),
       visits: [],
       reports: [],
       plants: [],
@@ -82,32 +96,67 @@ async function payload(session: { id: string; username: string }, aliado: boolea
       solarwin: null,
     };
   }
-  return {
-    quotes: await loadArchivoQuotes(),
-    visits: await loadArchivoVisits(),
-    reports: await loadArchivoReports(),
-    plants: await loadArchivoPlants(),
-    obras: await loadArchivoObras(),
-    leads: await loadArchivoLeads(),
-    sizingDoctrine: await loadArchivoSizingDoctrine(),
-    gastos: await loadArchivoGastos(),
-    solarwin: await loadArchivoSolarwin(),
-  };
+  const [quotes, visits, reports, plants, obras, leads, sizingDoctrine, gastos, solarwin] =
+    await Promise.all([
+      quotesPayload(session, false),
+      loadArchivoVisits(),
+      loadArchivoReports(),
+      loadArchivoPlants(),
+      loadArchivoObras(),
+      loadArchivoLeads(),
+      loadArchivoSizingDoctrine(),
+      loadArchivoGastos(),
+      loadArchivoSolarwin(),
+    ]);
+  return { ...quotes, visits, reports, plants, obras, leads, sizingDoctrine, gastos, solarwin };
 }
 
-export async function GET() {
+function unavailable(error: unknown) {
+  console.error("[archivo]", error);
+  return NextResponse.json(
+    { error: "El archivo no respondió. Intente de nuevo." },
+    { status: 503, headers: NO_STORE }
+  );
+}
+
+export async function GET(req: NextRequest) {
   const gate = await requireArchivo();
   if ("error" in gate && gate.error) return gate.error;
-  return NextResponse.json(await payload(gate.session, Boolean(gate.aliado)), {
-    headers: NO_STORE,
-  });
+  const aliado = Boolean(gate.aliado);
+  const { searchParams } = new URL(req.url);
+  try {
+    const quoteId = searchParams.get("quote");
+    if (quoteId) {
+      const found = await loadArchivoQuote(quoteId);
+      const quote =
+        found && (!aliado || ownAliadoQuotes([found], gate.session).length) ? found : null;
+      return NextResponse.json({ quote }, { headers: NO_STORE });
+    }
+    if (searchParams.get("only") === "quotes") {
+      return NextResponse.json(await quotesPayload(gate.session, aliado), { headers: NO_STORE });
+    }
+    return NextResponse.json(await payload(gate.session, aliado), { headers: NO_STORE });
+  } catch (error) {
+    return unavailable(error);
+  }
 }
 
 export async function POST(req: NextRequest) {
+  try {
+    return await handlePost(req);
+  } catch (error) {
+    return unavailable(error);
+  }
+}
+
+async function handlePost(req: NextRequest) {
   const gate = await requireArchivo();
   if ("error" in gate && gate.error) return gate.error;
   const body = (await req.json()) as {
     quote?: SavedQuote;
+    /** Guardado con control de versión. */
+    sync?: { base: string | null; force?: boolean };
+    quoteTerms?: { id: string; particularTerms: SavedQuote["particularTerms"] };
     quotes?: SavedQuote[];
     visit?: SavedVisit;
     visits?: SavedVisit[];
@@ -142,9 +191,34 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Sin permiso." }, { status: 403 });
     }
   }
-  if (body.quote?.id) await upsertArchivoQuote(stampQuote(body.quote));
+  const canWrite = (current: SavedQuote) =>
+    !gate.aliado || ownAliadoQuotes([current], gate.session).length > 0;
+  if (body.quoteTerms?.id) {
+    const quote = await patchArchivoQuoteTerms(
+      body.quoteTerms.id,
+      Array.isArray(body.quoteTerms.particularTerms) ? body.quoteTerms.particularTerms : [],
+      canWrite
+    );
+    return NextResponse.json({ quote }, { status: quote ? 200 : 404, headers: NO_STORE });
+  }
+  if (body.quote?.id && body.sync) {
+    const result = await writeArchivoQuote(stampQuote(body.quote), {
+      base: body.sync.base ?? null,
+      force: Boolean(body.sync.force),
+      canWrite,
+    });
+    const status =
+      result.status === "saved" ? 200 : result.status === "conflict" ? 409 : result.status === "deleted" ? 410 : 403;
+    return NextResponse.json(result, { status, headers: NO_STORE });
+  }
+  if (body.quote?.id) await writeArchivoQuote(stampQuote(body.quote), { canWrite });
   if (body.quotes?.length) {
-    await upsertArchivoQuotes(body.quotes.map(stampQuote));
+    await upsertArchivoQuotes(body.quotes.map(stampQuote), canWrite);
+    if (!body.visits && !body.reports && new URL(req.url).searchParams.get("only") === "quotes") {
+      return NextResponse.json(await quotesPayload(gate.session, Boolean(gate.aliado)), {
+        headers: NO_STORE,
+      });
+    }
   }
   if (body.sizingDoctrine && !gate.aliado) {
     await upsertArchivoSizingDoctrine(body.sizingDoctrine);

@@ -1,4 +1,4 @@
-import { loadTaxConfig } from "@/lib/colombia-tax";
+import { loadTaxConfig, taxConfigForQuote } from "@/lib/colombia-tax";
 import {
   loadCompras,
   loadGastoProjects,
@@ -7,7 +7,7 @@ import {
   type GastoProject,
   type PagoGasto,
 } from "@/lib/gastos";
-import { getStoredQuoteLines, loadSavedQuotes, type SavedQuote } from "@/lib/saved-quotes";
+import { resolveQuoteLines, loadSavedQuotes, type SavedQuote } from "@/lib/saved-quotes";
 
 const KEY = "genera.contabilidad.v1";
 
@@ -233,7 +233,7 @@ export function splitIvaIncluded(totalCOP: number): { baseCOP: number; ivaCOP: n
 }
 
 export function quotedSale(quote: SavedQuote): QuotedSale {
-  const lines = getStoredQuoteLines(quote.id) ?? quote.quoteLines ?? [];
+  const lines = resolveQuoteLines(quote) ?? quote.quoteLines ?? [];
   let base = 0;
   let iva = 0;
   for (const line of lines) {
@@ -387,7 +387,7 @@ export function projectLedgers(bundle: ContabilidadBundle): ProjectLedger[] {
     const anticipoPorFacturarCOP = Math.max(0, anticiposCOP - facturadoCOP);
     const ventaBaseCOP = facturadoBaseCOP || contractedCOP;
     const utilidadCOP = ventaBaseCOP - costoBaseCOP;
-    const tax = typeof window === "undefined" ? null : loadTaxConfig();
+    const tax = typeof window === "undefined" ? null : taxConfigForQuote(quote);
     const icaRate =
       (((tax?.icaComercioPerMil ?? 4.14) + (tax?.icaServiciosPerMil ?? 9.66)) / 2) /
       1000;

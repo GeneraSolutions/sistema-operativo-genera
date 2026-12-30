@@ -12,7 +12,7 @@ import { useProposalDoc } from "@/components/deliverables/useProposalDoc";
 import { MissingProposal } from "@/components/proposal/MissingProposal";
 import { cleanParticularTerms } from "@/lib/particular-terms";
 import { contractReleased } from "@/lib/proposal-bonuses";
-import { loadSavedQuotes, saveQuoteSnapshot } from "@/lib/saved-quotes";
+import { absorbRemoteQuotes, loadSavedQuotes } from "@/lib/saved-quotes";
 import type { EpcProposal, ParticularTerm } from "@/types/proposal";
 
 const DOCS = {
@@ -103,13 +103,16 @@ async function persistTerms(proposal: EpcProposal) {
     (row) => row.commercialProposalId === proposal.id
   );
   if (!quote) return;
-  const saved = saveQuoteSnapshot(
-    { ...quote, particularTerms: proposal.particularTerms },
-    { replaceLines: false }
-  );
   void fetch("/api/archivo", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ quote: saved }),
-  }).catch(() => undefined);
+    body: JSON.stringify({
+      quoteTerms: { id: quote.id, particularTerms: proposal.particularTerms ?? [] },
+    }),
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (data?.quote) absorbRemoteQuotes([data.quote]);
+    })
+    .catch(() => undefined);
 }

@@ -151,10 +151,14 @@ export function sendSubItemsToCotizador(
   const active = activeId
     ? quotes.find((q) => q.id === activeId)
     : undefined;
+  // Solo se suman a la cotización que el usuario tiene abierta en esta pestaña.
   const target: SavedQuote | undefined =
-    active?.kind === "equipos"
+    active?.kind === "equipos" &&
+    window.confirm(
+      `¿Sumar estos ítems a la cotización abierta "${active.name}"?\n\nAceptar: sumarlos ahí.\nCancelar: crear una cotización nueva.`
+    )
       ? active
-      : quotes.find((q) => q.kind === "equipos");
+      : undefined;
 
   if (target) {
     pinActiveQuote(target.id);
@@ -168,7 +172,7 @@ export function sendSubItemsToCotizador(
 
   return {
     ok: true,
-    message: `${queued.lines.length} ítem(s) listos para una cotización de equipos.`,
+    message: `${queued.lines.length} ítem(s) listos para una cotización de equipos nueva.`,
     href: "/cotizador/equipos?desde=subinv",
   };
 }

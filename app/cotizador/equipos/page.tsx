@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { QuoteSessionBanner, saveMessage, useQuoteSession } from "@/components/cotizador/QuoteSession";
 import { AppShell } from "@/components/AppShell";
 import { ClientIdFields } from "@/components/ClientIdFields";
 import { ClientRutPanel } from "@/components/ClientRutPanel";
@@ -22,6 +22,7 @@ import {
 import {
   DEFAULT_TAX_CONFIG,
   loadTaxConfig,
+  taxConfigForQuote,
   type ColombiaTaxConfig,
 } from "@/lib/colombia-tax";
 import { saleFromCost } from "@/lib/eng-labor-addons";
@@ -51,17 +52,12 @@ import {
 } from "@/lib/proposal-bonuses";
 import { lineFromItem, type QuoteLineInput } from "@/lib/quote-engine";
 import {
-  ACTIVE_QUOTE_KEY,
-  getStoredQuoteLines,
-  loadSavedQuotes,
-  mergeQuotes,
-  pinActiveQuote,
-  putQuoteLines,
+  catalogForQuote,
   quotesForCotizador,
-  saveQuoteSnapshot,
+  resolveQuoteLines,
+  withQuoteCatalog,
   type SavedQuote,
 } from "@/lib/saved-quotes";
-import { OPEN_QUOTE_KEY } from "@/lib/saved-visits";
 import {
   clearPendingSubinvQuote,
   mergeQuoteLinesWithSub,
@@ -87,9 +83,31 @@ const cop = new Intl.NumberFormat("es-CO", {
   maximumFractionDigits: 0,
 });
 
+const DEFAULT_WARRANTIES: SystemWarranties = {
+  items: [],
+  notes:
+    "Garantías de fábrica de los equipos de esta oferta. No incluye instalación, ingeniería ni mano de obra de Genera Solutions SAS.",
+};
+
+const DEFAULT_TOGGLES: ProposalToggles = {
+  showTir: false,
+  showRoiPayback: false,
+  showDeductionLey1715: false,
+  showIvaAranceles: false,
+  showDepreciacion: false,
+  showCharts: false,
+  deliverables: {
+    fichas: false,
+    explicacion: false,
+    manual: false,
+    "primera-factura": false,
+    certificado: false,
+    contrato: false,
+  },
+};
+
 function CotizadorEquiposInner() {
-  const searchParams = useSearchParams();
-  const router = useRouter();
+  const [quoteCatalog, setQuoteCatalog] = useState<InventoryItem[]>([]);
   const [sessionUser, setSessionUser] = useState<{
     username: string;
     name: string;
@@ -119,11 +137,7 @@ function CotizadorEquiposInner() {
   const [advancePercent, setAdvancePercent] = useState(50);
   const [paymentKind, setPaymentKind] = useState<PaymentKind>("two_shot");
   const [particularTerms, setParticularTerms] = useState<ParticularTerm[]>([]);
-  const [warranties, setWarranties] = useState<SystemWarranties>({
-    items: [],
-    notes:
-      "Garantías de fábrica de los equipos de esta oferta. No incluye instalación, ingeniería ni mano de obra de Genera Solutions SAS.",
-  });
+  const [warranties, setWarranties] = useState<SystemWarranties>(DEFAULT_WARRANTIES);
   const [partnerCompanyName, setPartnerCompanyName] = useState("");
   const [partnerLogoDataUrl, setPartnerLogoDataUrl] = useState("");
   const [savedQuotes, setSavedQuotes] = useState<SavedQuote[]>([]);
@@ -131,25 +145,9 @@ function CotizadorEquiposInner() {
   const [linkFlash, setLinkFlash] = useState("");
   const [publishingLink, setPublishingLink] = useState(false);
   const [commercialProposalId, setCommercialProposalId] = useState("");
-  const [hydrated, setHydrated] = useState(false);
   const [costeoOpen, setCosteoOpen] = useState(false);
-  const [toggles, setToggles] = useState<ProposalToggles>({
-    showTir: false,
-    showRoiPayback: false,
-    showDeductionLey1715: false,
-    showIvaAranceles: false,
-    showDepreciacion: false,
-    showCharts: false,
-    deliverables: {
-      fichas: false,
-      explicacion: false,
-      manual: false,
-      "primera-factura": false,
-      certificado: false,
-      contrato: false,
-    },
-  });
-  const editingQuoteId = useRef<string | undefined>(undefined);
+  const [toggles, setToggles] = useState<ProposalToggles>(DEFAULT_TOGGLES);
+  const catalog = useMemo(() => withQuoteCatalog(inventory, quoteCatalog), [inventory, quoteCatalog]);
 
   const visibleQuotes = quotesForCotizador(savedQuotes, {
     aliado,
@@ -172,88 +170,28 @@ function CotizadorEquiposInner() {
       .catch(() => null);
   }, []);
 
-  useEffect(() => {
-    const items = loadInventory();
-    setInventory(items);
-    setCustomCats(loadCustomCategories());
-    setTaxConfig(loadTaxConfig());
-    const urlQuote = searchParams.get("quote");
-    let openId: string | null =
-      urlQuote ||
-      (typeof window !== "undefined"
-        ? sessionStorage.getItem(OPEN_QUOTE_KEY) ||
-          sessionStorage.getItem(ACTIVE_QUOTE_KEY)
-        : null);
-    const localQuotes = loadSavedQuotes();
-    for (const q of localQuotes) {
-      if (q.quoteLines?.length) putQuoteLines(q.id, q.quoteLines);
-    }
-    setSavedQuotes(localQuotes);
-    if (openId) {
-      const requestedId = openId;
-      const q = localQuotes.find((row) => row.id === requestedId);
-      if (q?.kind === "kits") {
-        if (urlQuote) {
-          window.location.replace(
-            `/cotizador/kits?quote=${encodeURIComponent(requestedId)}`
-          );
-          return;
-        }
-        openId = null;
-      }
-      const otherDesk =
-        q?.kind === "servicios" ||
-        q?.kind === "kits" ||
-        q?.kind === "epc" ||
-        Boolean(q && q.kind !== "equipos" && q.systemKwp);
-      if (otherDesk && urlQuote) {
-        // El enlace pide esa cotización: se abre en su mesa.
-        window.location.replace(
-          q?.kind === "servicios"
-            ? `/cotizador/servicios?quote=${encodeURIComponent(requestedId)}`
-            : `/cotizador?quote=${encodeURIComponent(requestedId)}`
-        );
-        return;
-      }
-      // Sin enlace explícito, una cotización de otra mesa no bloquea esta:
-      // se abre Solo equipos en blanco.
-      if (otherDesk) openId = null;
-      else if (q) loadQuote(q, items);
-    }
-    if (!openId) {
-      setQuoteLines((rows) => absorbPendingSubinv(rows));
-    }
-    void fetch("/api/archivo", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!data?.quotes) return;
-        const merged = mergeQuotes(loadSavedQuotes(), data.quotes);
-        merged.forEach((row) => {
-          try {
-            saveQuoteSnapshot(row, { replaceLines: false });
-          } catch {
-            /* quota */
-          }
-        });
-        setSavedQuotes(merged);
-        if (openId) {
-          const q = merged.find((row) => row.id === openId);
-          if (q?.kind === "equipos") loadQuote(q, items);
-          else setQuoteLines((rows) => absorbPendingSubinv(rows));
-        }
-      })
-      .catch(() => {
-        if (openId && !localQuotes.find((row) => row.id === openId)) {
-          setQuoteLines((rows) => absorbPendingSubinv(rows));
-        }
-      });
-    setHydrated(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const session = useQuoteSession({
+    desk: "equipos",
+    snapshot: () => snapshotCurrent(),
+    onList: setSavedQuotes,
+    wantsNew: (params) => !params.get("quote") && Boolean(peekPendingSubinvQuote()),
+    prepare: () => {
+      setInventory(loadInventory());
+      setCustomCats(loadCustomCategories());
+    },
+    onSettings: ({ untouched, current }) => {
+      setInventory(loadInventory());
+      setCustomCats(loadCustomCategories());
+      if (untouched && !current?.taxConfig) setTaxConfig(loadTaxConfig());
+    },
+    load: (q) => loadQuote(q),
+    startNew: () => loadQuote({ id: "", chargeIva: true } as SavedQuote),
+  });
+  const hydrated = session.ready;
 
   const totals = useMemo(
     () =>
-      equipmentQuoteTotals(quoteLines, inventory, {
+      equipmentQuoteTotals(quoteLines, catalog, {
         chargeIva,
         clientWithholds,
         clientGranContribuyente,
@@ -261,7 +199,7 @@ function CotizadorEquiposInner() {
       }),
     [
       quoteLines,
-      inventory,
+      catalog,
       chargeIva,
       clientWithholds,
       clientGranContribuyente,
@@ -329,9 +267,9 @@ function CotizadorEquiposInner() {
 
   useEffect(() => {
     setWarranties((prev) =>
-      warrantiesFromQuoteLines(quoteLines, inventory, prev)
+      warrantiesFromQuoteLines(quoteLines, catalog, prev)
     );
-  }, [quoteLines, inventory]);
+  }, [quoteLines, catalog]);
 
   function applyParty(party: ClientParty) {
     setClientParty(party);
@@ -362,18 +300,20 @@ function CotizadorEquiposInner() {
     setAddItemId("");
   }
 
-  function loadQuote(q: SavedQuote, items?: InventoryItem[]) {
-    editingQuoteId.current = q.id;
-    pinActiveQuote(q.id);
-    setClientName(q.clientName);
-    setClientCity(q.clientCity);
+  /** Devuelve true si entraron ítems del sub inventario. */
+  function loadQuote(q: SavedQuote): boolean {
+    setQuoteCatalog(q.catalogItems ?? []);
+    setTaxConfig(taxConfigForQuote(q));
+    setLinkFlash("");
+    setClientName(q.clientName || "");
+    setClientCity(q.clientCity || "");
     setClientEmail(q.clientEmail || "");
     setClientPhone(q.clientPhone || "");
     setClientAddress(q.clientAddress || "");
     setClientNit(q.clientNit || "");
     setClientDv(q.clientDv || "");
     setClientIdType(q.clientIdType || q.clientParty?.idType || "nit");
-    if (q.clientParty) setClientParty({ ...emptyClientParty(), ...q.clientParty });
+    setClientParty({ ...emptyClientParty(), ...(q.clientParty ?? {}) });
     setClientWithholds(q.clientWithholds ?? false);
     setClientGranContribuyente(q.clientGranContribuyente ?? false);
     setChargeIva(q.chargeIva);
@@ -386,25 +326,18 @@ function CotizadorEquiposInner() {
         : "two_shot"
     );
     setCommercialProposalId(q.commercialProposalId ?? "");
-    if (q.toggles) setToggles(q.toggles);
-    if (q.warranties) setWarranties(cloneWarranties(q.warranties));
+    setToggles(q.toggles ?? DEFAULT_TOGGLES);
+    setWarranties(q.warranties ? cloneWarranties(q.warranties) : DEFAULT_WARRANTIES);
     setParticularTerms(q.particularTerms ?? []);
     if (q.partnerCompanyName) setPartnerCompanyName(q.partnerCompanyName);
     if (q.partnerLogoDataUrl) setPartnerLogoDataUrl(q.partnerLogoDataUrl);
-    const lines =
-      getStoredQuoteLines(q.id) ??
-      q.quoteLines ??
-      [];
-    setQuoteLines(
-      absorbPendingSubinv(lines.slice(0, MAX_EQUIPMENT_LINES), q.id)
-    );
-    void items;
+    const lines = (q.id ? resolveQuoteLines(q) ?? [] : []).slice(0, MAX_EQUIPMENT_LINES);
+    const merged = absorbPendingSubinv(lines);
+    setQuoteLines(merged);
+    return merged !== lines;
   }
 
-  function absorbPendingSubinv(
-    base: QuoteLineInput[],
-    quoteId?: string
-  ): QuoteLineInput[] {
+  function absorbPendingSubinv(base: QuoteLineInput[]): QuoteLineInput[] {
     const pending = peekPendingSubinvQuote();
     if (!pending?.lines.length) return base;
     const { lines, added, updated, skipped } = mergeQuoteLinesWithSub(
@@ -420,16 +353,14 @@ function CotizadorEquiposInner() {
     setSaveFlash(
       `Sub inventario → cotización: ${bits.join(", ") || "sin cambios"}. Revise márgenes de venta.`
     );
-    if (quoteId) putQuoteLines(quoteId, lines);
-    else if (editingQuoteId.current) {
-      putQuoteLines(editingQuoteId.current, lines);
-    }
     return lines;
   }
 
   function snapshotCurrent(name?: string): SavedQuote {
     return {
-      id: editingQuoteId.current || crypto.randomUUID(),
+      id: session.id(),
+      taxConfig,
+      catalogItems: catalogForQuote(quoteLines, catalog),
       kind: "equipos",
       name:
         name ||
@@ -489,47 +420,11 @@ function CotizadorEquiposInner() {
     };
   }
 
-  async function persistQuote(q: SavedQuote) {
-    try {
-      editingQuoteId.current = q.id;
-      const saved = saveQuoteSnapshot({ ...q, qtyLocked: true }, { replaceLines: true });
-      putQuoteLines(saved.id, saved.quoteLines ?? []);
-      pinActiveQuote(saved.id);
-      sessionStorage.setItem(OPEN_QUOTE_KEY, saved.id);
-      const url = new URL(window.location.href);
-      url.searchParams.set("quote", saved.id);
-      router.replace(`${url.pathname}${url.search}`, { scroll: false });
-      setSavedQuotes(loadSavedQuotes());
-      const res = await fetch("/api/archivo", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quote: saved }),
-      });
-      if (res.ok) {
-        const data = await res.json().catch(() => null);
-        if (data?.quotes) {
-          const merged = mergeQuotes(loadSavedQuotes(), data.quotes);
-          merged.forEach((row) => {
-            try {
-              saveQuoteSnapshot(row, { replaceLines: false });
-            } catch {
-              /* quota */
-            }
-          });
-          saveQuoteSnapshot(saved, { replaceLines: true });
-          putQuoteLines(saved.id, saved.quoteLines ?? []);
-          setSavedQuotes(loadSavedQuotes());
-        }
-      }
-      setSaveFlash(
-        res.ok
-          ? "Cotización de equipos guardada."
-          : "Se guardó en este equipo, pero no llegó al servidor."
-      );
-    } catch {
-      setSaveFlash("No se pudo guardar.");
-    }
-    window.setTimeout(() => setSaveFlash(""), 4000);
+  async function persistQuote(patch?: Partial<SavedQuote>) {
+    const result = await session.save(patch);
+    if (!result) return;
+    setSaveFlash(saveMessage(result, "Cotización de equipos guardada."));
+    window.setTimeout(() => setSaveFlash(""), result.status === "saved" ? 4000 : 9000);
   }
 
   async function publishCommercial(opts?: {
@@ -574,10 +469,7 @@ function CotizadorEquiposInner() {
       setPublishingLink(false);
     }
     setCommercialProposalId(id);
-    const saved = snapshotCurrent();
-    saved.commercialProposalId = id;
-    saved.toggles = nextToggles;
-    void persistQuote(saved);
+    void persistQuote({ commercialProposalId: id, toggles: nextToggles });
     const path =
       opts?.doc === "contrato"
         ? `/propuesta/epc/${id}/contrato`
@@ -651,10 +543,18 @@ function CotizadorEquiposInner() {
       <div className="mb-4 flex flex-wrap gap-2 print:hidden">
         <button
           type="button"
-          onClick={() => void persistQuote(snapshotCurrent())}
+          disabled={session.busy}
+          onClick={() => void persistQuote()}
           className="rounded-full bg-[#d4b46a] px-3 py-1.5 text-xs font-semibold text-[#12241c]"
         >
-          Guardar
+          {session.busy ? "Guardando…" : "Guardar"}
+        </button>
+        <button
+          type="button"
+          onClick={() => session.startNew()}
+          className="rounded-full border border-[#d8d2c4] bg-white px-3 py-1.5 text-xs font-semibold text-[#12241c]"
+        >
+          Nueva cotización
         </button>
         <button
           type="button"
@@ -704,6 +604,11 @@ function CotizadorEquiposInner() {
           </>
         ) : null}
       </div>
+      <QuoteSessionBanner
+        session={session}
+        onCopy={() => setCommercialProposalId("")}
+        onSaved={(r) => setSaveFlash(saveMessage(r, "Cotización de equipos guardada."))}
+      />
       {saveFlash ? <p className="mb-3 text-sm text-[#1f6b45]">{saveFlash}</p> : null}
       {commercialProposalId ? <ClientQuoteShare proposalId={commercialProposalId} /> : null}
       {linkFlash ? <p className="mb-3 text-sm text-[#1f6b45]">{linkFlash}</p> : null}
@@ -728,7 +633,7 @@ function CotizadorEquiposInner() {
               key={q.id}
               type="button"
               className="mr-2 underline"
-              onClick={() => loadQuote(q)}
+              onClick={() => session.switchTo(q.id)}
             >
               {q.name}
             </button>
