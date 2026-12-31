@@ -103,6 +103,7 @@ import {
   cleanContractEdits,
   contractEditCount,
   loadLocalContractEdits,
+  rememberContractQuote,
   saveLocalContractEdits,
   type ContractEdits,
 } from "@/lib/contract-edits";
@@ -473,6 +474,7 @@ function CotizadorInner() {
     step: () => quoteStep,
     extra: () => (visitLinked ? { visitLinked: true } : undefined),
     onList: (list) => setSavedQuotes(quotesWithDisplayNumbers(list)),
+    onNumber: (number) => setQuoteNumber(number),
     wantsNew: (params) =>
       !params.get("quote") &&
       ["kwp", "cliente", "ciudad", "tarifa", "visita", "ley1715"].some((k) => params.has(k)),
@@ -516,6 +518,7 @@ function CotizadorInner() {
       setWarranties(loadCompanyWarranties());
       setParticularTerms([]);
       setContractEdits({});
+      rememberContractQuote("");
       saveLocalContractEdits({});
       setQuoteNumber("");
       setCommercialProposalId("");
@@ -944,6 +947,7 @@ function CotizadorInner() {
     const proposal = {
       ...liveProposal,
       id,
+      quoteId: session.id(),
       quoteNumber: number || undefined,
       toggles: nextToggles,
     };
@@ -1548,8 +1552,10 @@ function CotizadorInner() {
     });
     setWarranties(cloneWarranties(q.warranties ?? loadCompanyWarranties()));
     setParticularTerms(q.particularTerms ?? []);
-    setContractEdits(cleanContractEdits(q.contractEdits) ?? {});
-    saveLocalContractEdits(q.contractEdits);
+    rememberContractQuote(q.id);
+    const nextEdits = cleanContractEdits(q.contractEdits) ?? loadLocalContractEdits(q.id);
+    setContractEdits(nextEdits);
+    saveLocalContractEdits(nextEdits, q.id);
     setBonusIds(q.bonusIds ?? defaultBonusIds());
     setCommercialProposalId(q.commercialProposalId ?? "");
     setEnergyBill({ ...emptyEnergyBill(), ...(q.energyBill ?? {}) });
@@ -4357,8 +4363,9 @@ function CotizadorInner() {
               disabled={!liveProposal}
               onClick={() => {
                 if (!liveProposal) return;
-                saveProposal(liveProposal);
-                saveLocalContractEdits(contractEdits);
+                rememberContractQuote(session.id());
+                saveProposal({ ...liveProposal, quoteId: session.id() });
+                saveLocalContractEdits(contractEdits, session.id());
                 window.open("/propuesta/epc/preview/contrato", "_blank", "noopener,noreferrer");
               }}
               className="flex-1 rounded-xl border border-[#d4b46a] bg-[#fff8e8] px-4 py-2.5 text-sm font-semibold tracking-wide text-[#8a6b2a] uppercase disabled:opacity-50"

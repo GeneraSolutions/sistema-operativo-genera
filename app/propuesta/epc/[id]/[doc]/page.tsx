@@ -13,14 +13,21 @@ import { MissingProposal } from "@/components/proposal/MissingProposal";
 import {
   cleanContractEdits,
   contractEditCount,
+  loadContractQuoteId,
   loadLocalContractEdits,
+  rememberContractQuote,
   saveLocalContractEdits,
   type ContractEdits,
 } from "@/lib/contract-edits";
 import { cleanParticularTerms } from "@/lib/particular-terms";
 import { contractReleased } from "@/lib/proposal-bonuses";
 import { saveProposal } from "@/lib/proposal-store";
-import { absorbRemoteQuotes, loadSavedQuotes } from "@/lib/saved-quotes";
+import {
+  absorbRemoteQuotes,
+  getSavedQuote,
+  loadSavedQuotes,
+  type SavedQuote,
+} from "@/lib/saved-quotes";
 import type { EpcProposal, ParticularTerm } from "@/types/proposal";
 
 const DOCS = {
@@ -75,41 +82,58 @@ function ContractWithTerms({
     initial.particularTerms ?? []
   );
   const [edits, setEdits] = useState<ContractEdits>(
-    () => cleanContractEdits(initial.contractEdits) ?? (preview ? loadLocalContractEdits() : {})
+    () =>
+      cleanContractEdits(initial.contractEdits) ??
+      (preview ? loadLocalContractEdits(initial.quoteId || loadContractQuoteId()) : {})
   );
   const [operator, setOperator] = useState(false);
   const [ready, setReady] = useState(false);
   const [editing, setEditing] = useState(false);
-  const timer = useRef<number | null>(null);
+  const [saveState, setSaveState] = useState("");
+  const [saving, setSaving] = useState(false);
+  const dirty = useRef(false);
+  const latest = useRef({ proposal: initial, terms: initial.particularTerms ?? [], edits });
+  latest.current = { proposal, terms, edits };
 
   useEffect(() => {
     fetch("/api/auth/me", { cache: "no-store" })
       .then((res) => setOperator(res.ok))
       .catch(() => setOperator(false))
       .finally(() => setReady(true));
-    return () => {
-      if (timer.current) window.clearTimeout(timer.current);
-    };
   }, []);
 
   useEffect(() => {
-    if (!preview || !operator) return;
-    const quote = loadSavedQuotes().find((row) => row.commercialProposalId === initial.id);
-    const local = loadLocalContractEdits();
-    const nextEdits = cleanContractEdits(quote?.contractEdits) ?? local;
-    if (Object.keys(nextEdits).length) setEdits(nextEdits);
-  }, [preview, operator, initial.id]);
+    if (!operator) return;
+    let cancelled = false;
+    void findQuoteForContract(initial, preview).then((quote) => {
+      if (cancelled || !quote) return;
+      rememberContractQuote(quote.id);
+      if (dirty.current) return;
+      const nextEdits =
+        cleanContractEdits(quote.contractEdits) ??
+        cleanContractEdits(initial.contractEdits) ??
+        loadLocalContractEdits(quote.id);
+      const nextTerms = quote.particularTerms ?? initial.particularTerms ?? [];
+      setEdits(nextEdits);
+      setTerms(nextTerms);
+      setProposal((current) => ({
+        ...current,
+        quoteId: quote.id,
+        particularTerms: cleanParticularTerms(nextTerms),
+        contractEdits: cleanContractEdits(nextEdits),
+      }));
+      saveLocalContractEdits(nextEdits, quote.id);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [operator, preview, initial]);
 
-  function persist(nextProposal: EpcProposal) {
-    if (preview) {
-      saveProposal({ ...nextProposal, id: "preview" });
-      saveLocalContractEdits(nextProposal.contractEdits);
-      return;
-    }
-    if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      void persistQuoteContract(nextProposal);
-    }, 400);
+  function markLocal(nextProposal: EpcProposal) {
+    dirty.current = true;
+    setSaveState("Cambios sin guardar");
+    saveLocalContractEdits(nextProposal.contractEdits, nextProposal.quoteId || loadContractQuoteId());
+    if (preview) saveProposal({ ...nextProposal, id: "preview" });
   }
 
   function onTerms(next: ParticularTerm[]) {
@@ -120,7 +144,7 @@ function ContractWithTerms({
         particularTerms: cleanParticularTerms(next),
         contractEdits: cleanContractEdits(edits),
       };
-      persist(updated);
+      markLocal(updated);
       return updated;
     });
   }
@@ -133,9 +157,32 @@ function ContractWithTerms({
         particularTerms: cleanParticularTerms(terms),
         contractEdits: cleanContractEdits(next),
       };
-      persist(updated);
+      markLocal(updated);
       return updated;
     });
+  }
+
+  async function saveContract() {
+    const current = latest.current;
+    const nextProposal: EpcProposal = {
+      ...current.proposal,
+      particularTerms: cleanParticularTerms(current.terms),
+      contractEdits: cleanContractEdits(current.edits),
+    };
+    setSaving(true);
+    setSaveState("Guardando…");
+    saveLocalContractEdits(nextProposal.contractEdits, nextProposal.quoteId || loadContractQuoteId());
+    if (preview) saveProposal({ ...nextProposal, id: "preview" });
+    const saved = await persistQuoteContract(nextProposal, preview);
+    setSaving(false);
+    if (!saved) {
+      setSaveState("No se pudo guardar. Revise la conexión e inténtelo de nuevo.");
+      return;
+    }
+    dirty.current = false;
+    rememberContractQuote(saved.id);
+    setProposal((row) => ({ ...row, quoteId: saved.id }));
+    setSaveState("Contrato guardado en esta cotización.");
   }
 
   if (preview && !ready) {
@@ -178,6 +225,7 @@ function ContractWithTerms({
                     {count
                       ? `${count} ajuste${count === 1 ? "" : "s"} en este contrato.`
                       : "Todavía no hay ajustes: el contrato sale con el texto estándar."}
+                    {saveState ? ` ${saveState}` : ""}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -191,6 +239,14 @@ function ContractWithTerms({
                     onClick={() => setEditing((v) => !v)}
                   >
                     {editing ? "Ver como el cliente" : "Editar contrato"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    className="rounded-xl bg-[#0f2a1f] px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+                    onClick={() => void saveContract()}
+                  >
+                    {saving ? "Guardando…" : "Guardar contrato"}
                   </button>
                   {count ? (
                     <button
@@ -214,26 +270,80 @@ function ContractWithTerms({
   );
 }
 
-async function persistQuoteContract(proposal: EpcProposal) {
-  const quote = loadSavedQuotes().find(
-    (row) => row.commercialProposalId === proposal.id
+async function loadQuoteById(id: string): Promise<SavedQuote | null> {
+  if (!id) return null;
+  try {
+    const res = await fetch(`/api/archivo?quote=${encodeURIComponent(id)}`, { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as { quote?: SavedQuote | null };
+      if (data.quote?.id) {
+        absorbRemoteQuotes([data.quote]);
+        return data.quote;
+      }
+    }
+  } catch {
+    /* se usa la copia local */
+  }
+  return getSavedQuote(id) ?? null;
+}
+
+async function findQuoteForContract(
+  proposal: EpcProposal,
+  preview: boolean
+): Promise<SavedQuote | null> {
+  const remembered = loadContractQuoteId();
+  const ids = [proposal.quoteId, remembered].filter((id): id is string => Boolean(id));
+  for (const id of ids) {
+    const quote = await loadQuoteById(id);
+    if (quote) return quote;
+  }
+  const local = loadSavedQuotes().find(
+    (row) =>
+      row.id === proposal.quoteId ||
+      row.id === remembered ||
+      (!preview && row.commercialProposalId === proposal.id)
   );
-  if (!quote) return;
-  saveLocalContractEdits(proposal.contractEdits);
-  void fetch("/api/archivo", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      quoteTerms: {
-        id: quote.id,
-        particularTerms: proposal.particularTerms ?? [],
-        contractEdits: proposal.contractEdits ?? {},
-      },
-    }),
-  })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((data) => {
-      if (data?.quote) absorbRemoteQuotes([data.quote]);
-    })
-    .catch(() => undefined);
+  if (local) return local;
+  if (preview) return remembered ? getSavedQuote(remembered) ?? null : null;
+  try {
+    const res = await fetch("/api/archivo?only=quotes", { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { quotes?: SavedQuote[] };
+    const quotes = Array.isArray(data.quotes) ? data.quotes : [];
+    absorbRemoteQuotes(quotes);
+    return (
+      quotes.find((row) => row.id === proposal.quoteId || row.commercialProposalId === proposal.id) ??
+      null
+    );
+  } catch {
+    return null;
+  }
+}
+
+async function persistQuoteContract(
+  proposal: EpcProposal,
+  preview: boolean
+): Promise<SavedQuote | null> {
+  const quote = await findQuoteForContract(proposal, preview);
+  if (!quote) return null;
+  saveLocalContractEdits(proposal.contractEdits, quote.id);
+  try {
+    const res = await fetch("/api/archivo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        quoteTerms: {
+          id: quote.id,
+          particularTerms: proposal.particularTerms ?? [],
+          contractEdits: proposal.contractEdits ?? {},
+        },
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { quote?: SavedQuote | null };
+    if (data.quote?.id) absorbRemoteQuotes([data.quote]);
+    return data.quote ?? quote;
+  } catch {
+    return null;
+  }
 }

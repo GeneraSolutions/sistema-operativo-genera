@@ -213,7 +213,7 @@ export function EpcProposalView({
               companyName={p.companyName}
             />
             <p>
-              {p.quoteNumber ? `${p.quoteNumber} · ` : ""}
+              {p.quoteNumber ? `Cotización ${p.quoteNumber} · ` : ""}
               {formatDocDate(p.createdAt)}
               <span> · {p.validUntilDays} días</span>
             </p>
@@ -231,6 +231,11 @@ export function EpcProposalView({
           <div className="gq-stage">
             <div>
               <p className="gq-tag">{p.companyTag}</p>
+              {p.quoteNumber ? (
+                <p className="mt-3 text-sm font-semibold tracking-[0.16em] text-[#d4b46a]">
+                  COTIZACIÓN {p.quoteNumber}
+                </p>
+              ) : null}
               <h1>{p.clientName}</h1>
               <p className="gq-place">
                 {[

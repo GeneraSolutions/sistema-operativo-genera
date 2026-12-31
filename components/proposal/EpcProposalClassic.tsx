@@ -141,13 +141,15 @@ export function EpcProposalClassic({
             <BrandLogo height={32} />
           )}
           {p.companyName} ·{" "}
-          {isKits
-            ? "Cotización de kit solar"
-            : isServicios
-              ? "Cotización de servicios"
-              : isEquipos
-                ? "Cotización de equipos"
-                : "Cotización"}
+          {p.quoteNumber
+            ? `Cotización ${p.quoteNumber}`
+            : isKits
+              ? "Cotización de kit solar"
+              : isServicios
+                ? "Cotización de servicios"
+                : isEquipos
+                  ? "Cotización de equipos"
+                  : "Cotización"}
         </div>
         <div className="flex items-center gap-2 print:hidden">
           {clientDocs.contrato ? (
@@ -186,9 +188,15 @@ export function EpcProposalClassic({
           <p className="mt-4 inline-flex rounded-full bg-[#14352c] px-3 py-1 text-[11px] font-semibold tracking-[0.18em] text-[#5eead4] uppercase">
             {p.companyTag}
           </p>
-          <h1 className="mt-3 text-3xl font-semibold text-white">{p.clientName}</h1>
+          {p.quoteNumber ? (
+            <p className="mt-4 text-lg font-semibold tracking-[0.18em] text-[#d4b46a]">
+              COTIZACIÓN {p.quoteNumber}
+            </p>
+          ) : null}
+          <h1 className={`text-3xl font-semibold text-white ${p.quoteNumber ? "mt-2" : "mt-3"}`}>
+            {p.clientName}
+          </h1>
           <p className="mt-1 text-sm text-[#8aa0c2]">
-            {p.quoteNumber ? `Cotización ${p.quoteNumber} · ` : ""}
             Fecha: {formatProposalDate(p.createdAt)} · Vigencia: {p.validUntilDays}{" "}
             días
           </p>

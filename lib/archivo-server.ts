@@ -1,6 +1,7 @@
 import { persistDelete, persistGet, persistGetStrict, persistSet } from "@/lib/persist";
 import type { SavedQuote } from "@/lib/saved-quotes";
 import { mergeQuotes, pickRicher } from "@/lib/saved-quotes";
+import { cleanContractEdits } from "@/lib/contract-edits";
 import {
   assignMissingQuoteNumbers,
   parseQuoteNumber,
@@ -30,6 +31,7 @@ import {
 
 const QUOTES_KEY = "genera:archivo-quotes";
 const QUOTE_SEQ_KEY = "genera:archivo-quote-seq";
+const PROPOSAL_NUMBERS_KEY = "genera:proposal-quote-numbers";
 const DELETED_QUOTES_KEY = "genera:archivo-quote-deleted";
 const VISITS_KEY = "genera:archivo-visits";
 const QUOTE_IDS_KEY = "genera:archivo-quote-ids";
@@ -123,7 +125,71 @@ async function loadQuoteIds(): Promise<string[]> {
   return Array.isArray(ids) ? ids : [];
 }
 
+type ProposalNumberIndex = Record<string, string>;
+
+let quotesCache: { at: number; quotes: SavedQuote[] } | null = null;
+const QUOTES_CACHE_MS = 20_000;
+
+function forgetQuotesCache() {
+  quotesCache = null;
+}
+
+async function readProposalNumberIndex(): Promise<ProposalNumberIndex> {
+  const stored = await persistGet<ProposalNumberIndex>(PROPOSAL_NUMBERS_KEY);
+  if (!stored || typeof stored !== "object") return {};
+  const index: ProposalNumberIndex = {};
+  for (const [proposalId, quoteNumber] of Object.entries(stored)) {
+    if (proposalId && parseQuoteNumber(quoteNumber)) index[proposalId] = quoteNumber;
+  }
+  return index;
+}
+
+async function rememberProposalNumbers(quotes: SavedQuote[]): Promise<void> {
+  try {
+    const current = await readProposalNumberIndex();
+    let changed = false;
+    const next = { ...current };
+    for (const quote of quotes) {
+      const proposalId = quote.commercialProposalId?.trim();
+      const quoteNumber = parseQuoteNumber(quote.quoteNumber) ? quote.quoteNumber : undefined;
+      if (!proposalId || !quoteNumber || next[proposalId] === quoteNumber) continue;
+      next[proposalId] = quoteNumber;
+      changed = true;
+    }
+    if (changed) await persistSet(PROPOSAL_NUMBERS_KEY, next);
+  } catch {
+    /* El enlace del cliente sigue abriendo aunque el índice no se pueda guardar. */
+  }
+}
+
+/** Número de la cotización que originó un enlace, sin reescribir el enlace. */
+export async function quoteNumberForProposal(
+  proposalId: string,
+  quoteId?: string
+): Promise<string | undefined> {
+  try {
+    if (quoteId) {
+      const quote = await loadArchivoQuote(quoteId);
+      if (parseQuoteNumber(quote?.quoteNumber)) return quote?.quoteNumber;
+    }
+    const indexed = (await readProposalNumberIndex())[proposalId];
+    if (parseQuoteNumber(indexed)) return indexed;
+    const quotes = await loadArchivoQuotes();
+    const match =
+      (quoteId ? quotes.find((quote) => quote.id === quoteId) : undefined) ||
+      quotes.find((quote) => quote.commercialProposalId === proposalId);
+    return parseQuoteNumber(match?.quoteNumber) ? match?.quoteNumber : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function loadArchivoQuote(id: string): Promise<SavedQuote | null> {
+  const marks = await loadDeletedQuoteMarks();
+  const found = await persistGetStrict<SavedQuote>(quoteItemKey(id));
+  if (found?.id && !quoteStillDeleted(found, marks) && parseQuoteNumber(found.quoteNumber)) {
+    return found;
+  }
   const quotes = await loadArchivoQuotes();
   return quotes.find((quote) => quote.id === id) ?? null;
 }
@@ -185,11 +251,18 @@ async function ensureQuoteNumbersUnlocked(): Promise<SavedQuote[]> {
     filled.changed.length > 0 ||
     Object.keys(filled.seq).some((year) => filled.seq[year] !== seq[year]);
   if (seqChanged) await persistSet(QUOTE_SEQ_KEY, filled.seq);
+  await rememberProposalNumbers(filled.quotes);
   return filled.quotes;
 }
 
 export async function loadArchivoQuotes(): Promise<SavedQuote[]> {
-  return withQuoteNumberLock(() => ensureQuoteNumbersUnlocked());
+  if (quotesCache && Date.now() - quotesCache.at < QUOTES_CACHE_MS) return quotesCache.quotes;
+  return withQuoteNumberLock(async () => {
+    if (quotesCache && Date.now() - quotesCache.at < QUOTES_CACHE_MS) return quotesCache.quotes;
+    const quotes = await ensureQuoteNumbersUnlocked();
+    quotesCache = { at: Date.now(), quotes };
+    return quotes;
+  });
 }
 
 async function rememberQuoteIds(add: string[], marks: DeletedQuoteMark[]) {
@@ -274,6 +347,10 @@ export async function writeArchivoQuote(
     }
     await persistSet(quoteItemKey(next.id), next);
     await rememberQuoteIds([next.id], liveMarks);
+    forgetQuotesCache();
+    if (next.commercialProposalId && next.quoteNumber) {
+      void rememberProposalNumbers([next]);
+    }
     return { status: "saved", quote: next };
   });
 }
@@ -290,11 +367,15 @@ export async function patchArchivoQuoteTerms(
   const next: SavedQuote = {
     ...current,
     particularTerms: terms ?? current.particularTerms,
-    contractEdits: contractEdits !== undefined ? contractEdits : current.contractEdits,
+    contractEdits:
+      contractEdits !== undefined
+        ? cleanContractEdits(contractEdits) ?? {}
+        : current.contractEdits,
     saveId: undefined,
     savedAt: new Date(Math.max(Date.now(), stamp(current.savedAt) + 1)).toISOString(),
   };
   await persistSet(quoteItemKey(id), next);
+  forgetQuotesCache();
   return next;
 }
 
@@ -326,7 +407,10 @@ export async function upsertArchivoQuotes(
   );
   const ids = written.filter((id): id is string => Boolean(id));
   if (ids.length) await rememberQuoteIds(ids, await loadDeletedQuoteMarks());
-  if (ids.length) await withQuoteNumberLock(() => ensureQuoteNumbersUnlocked());
+  if (ids.length) {
+    forgetQuotesCache();
+    await withQuoteNumberLock(() => ensureQuoteNumbersUnlocked());
+  }
 }
 
 export async function loadArchivoVisits(): Promise<SavedVisit[]> {
@@ -436,6 +520,7 @@ export async function removeArchivoQuote(id: string): Promise<SavedQuote[]> {
   );
   await persistSet(QUOTE_IDS_KEY, ids);
   await persistDelete(quoteItemKey(id));
+  forgetQuotesCache();
   const legacy = await persistGet<SavedQuote[]>(QUOTES_KEY);
   if (Array.isArray(legacy) && legacy.some((q) => q?.id === id)) {
     await persistSet(

@@ -12,6 +12,7 @@ import {
   CONTRACT_EDITS_KEY,
   cleanContractEdits,
   loadLocalContractEdits,
+  rememberContractQuote,
   saveLocalContractEdits,
   type ContractEdits,
 } from "@/lib/contract-edits";
@@ -185,6 +186,7 @@ function CotizadorEquiposInner() {
     desk: "equipos",
     snapshot: () => snapshotCurrent(),
     onList: (list) => setSavedQuotes(quotesWithDisplayNumbers(list)),
+    onNumber: (number) => setQuoteNumber(number),
     wantsNew: (params) => !params.get("quote") && Boolean(peekPendingSubinvQuote()),
     prepare: () => {
       setInventory(loadInventory());
@@ -362,8 +364,10 @@ function CotizadorEquiposInner() {
     setToggles(q.toggles ?? DEFAULT_TOGGLES);
     setWarranties(q.warranties ? cloneWarranties(q.warranties) : DEFAULT_WARRANTIES);
     setParticularTerms(q.particularTerms ?? []);
-    setContractEdits(cleanContractEdits(q.contractEdits) ?? {});
-    saveLocalContractEdits(q.contractEdits);
+    rememberContractQuote(q.id);
+    const nextEdits = cleanContractEdits(q.contractEdits) ?? loadLocalContractEdits(q.id);
+    setContractEdits(nextEdits);
+    saveLocalContractEdits(nextEdits, q.id);
     if (q.partnerCompanyName) setPartnerCompanyName(q.partnerCompanyName);
     if (q.partnerLogoDataUrl) setPartnerLogoDataUrl(q.partnerLogoDataUrl);
     const lines = (q.id ? resolveQuoteLines(q) ?? [] : []).slice(0, MAX_EQUIPMENT_LINES);
@@ -493,6 +497,7 @@ function CotizadorEquiposInner() {
     const proposal = {
       ...liveProposal,
       id,
+      quoteId: session.id(),
       quoteNumber: number || undefined,
       toggles: nextToggles,
     };
@@ -628,8 +633,9 @@ function CotizadorEquiposInner() {
           disabled={!liveProposal || quoteLines.length === 0}
           onClick={() => {
             if (!liveProposal) return;
-            saveProposal(liveProposal);
-            saveLocalContractEdits(contractEdits);
+            rememberContractQuote(session.id());
+            saveProposal({ ...liveProposal, quoteId: session.id() });
+            saveLocalContractEdits(contractEdits, session.id());
             window.open("/propuesta/epc/preview/contrato", "_blank", "noopener,noreferrer");
           }}
           className="rounded-full border border-[#d4b46a] bg-[#fff8e8] px-3 py-1.5 text-xs font-semibold text-[#8a6b2a] disabled:opacity-50"

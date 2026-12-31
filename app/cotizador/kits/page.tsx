@@ -153,6 +153,7 @@ function KitsInner() {
       setKits(loadSolarKits(items));
     },
     onList: (list) => setAllQuotes(quotesWithDisplayNumbers(list)),
+    onNumber: (number) => setQuoteNumber(number),
     onRemoteList: (list) => {
       // Sin copia local, la lista base llega del servidor.
       if (waitingRemote.current && list.some((q) => q.kind === "kits")) {
@@ -496,7 +497,12 @@ function KitsInner() {
     const id = crypto.randomUUID();
     setPublishing(true);
     try {
-      const body = { ...proposal, id, quoteNumber: number || undefined };
+      const body = {
+        ...proposal,
+        id,
+        quoteId: session.id(),
+        quoteNumber: number || undefined,
+      };
       const res = await fetch("/api/propuestas", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

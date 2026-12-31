@@ -96,29 +96,64 @@ export function textOf(edits: ContractEdits | null | undefined, key: string, fal
 
 export const CONTRACT_EDITS_KEY = "genera-os-contract-edits";
 export const CONTRACT_EDITS_EVENT = "genera-contract-edits";
+export const CONTRACT_QUOTE_KEY = "genera-os-contract-quote";
+
+type StoredContractEdits = { at: number; quoteId?: string; edits?: ContractEdits };
+
+function readStoredContractEdits(): StoredContractEdits | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(CONTRACT_EDITS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredContractEdits;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Recuerda de qué cotización es el contrato que se está revisando. */
+export function rememberContractQuote(quoteId?: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (quoteId) window.localStorage.setItem(CONTRACT_QUOTE_KEY, quoteId);
+    else window.localStorage.removeItem(CONTRACT_QUOTE_KEY);
+  } catch {
+    /* la copia local es opcional */
+  }
+}
+
+export function loadContractQuoteId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(CONTRACT_QUOTE_KEY) || readStoredContractEdits()?.quoteId || "";
+  } catch {
+    return "";
+  }
+}
 
 /** Guarda los ajustes de la vista previa local, sin tocar el servidor. */
-export function saveLocalContractEdits(edits?: ContractEdits | null): void {
+export function saveLocalContractEdits(edits?: ContractEdits | null, quoteId?: string): void {
   if (typeof window === "undefined") return;
   try {
     const clean = cleanContractEdits(edits) ?? {};
-    window.localStorage.setItem(CONTRACT_EDITS_KEY, JSON.stringify({ at: Date.now(), edits: clean }));
+    const id = quoteId !== undefined ? quoteId || undefined : loadContractQuoteId() || undefined;
+    if (quoteId !== undefined) rememberContractQuote(id);
+    window.localStorage.setItem(
+      CONTRACT_EDITS_KEY,
+      JSON.stringify({ at: Date.now(), quoteId: id, edits: clean })
+    );
     window.dispatchEvent(new Event(CONTRACT_EDITS_EVENT));
   } catch {
     /* la copia local es opcional */
   }
 }
 
-export function loadLocalContractEdits(): ContractEdits {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = window.localStorage.getItem(CONTRACT_EDITS_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as { edits?: ContractEdits };
-    return cleanContractEdits(parsed?.edits) ?? {};
-  } catch {
-    return {};
-  }
+export function loadLocalContractEdits(quoteId?: string): ContractEdits {
+  const stored = readStoredContractEdits();
+  if (!stored) return {};
+  if (quoteId && stored.quoteId && stored.quoteId !== quoteId) return {};
+  return cleanContractEdits(stored.edits) ?? {};
 }
 
 export function clearLocalContractEdits(): void {

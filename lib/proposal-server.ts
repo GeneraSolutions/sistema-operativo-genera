@@ -1,4 +1,6 @@
+import { quoteNumberForProposal } from "@/lib/archivo-server";
 import { DEMO_EPC_PROPOSAL } from "@/lib/demo-epc-proposal";
+import { parseQuoteNumber } from "@/lib/quote-number";
 import { hasDurableStore, persistGet, persistSet } from "@/lib/persist";
 import {
   hasSupabaseStore,
@@ -81,7 +83,15 @@ export async function saveProposalServer(proposal: EpcProposal): Promise<void> {
 export async function getProposalServer(id: string): Promise<EpcProposal | null> {
   if (id === DEMO_EPC_PROPOSAL.id) return DEMO_EPC_PROPOSAL;
   try {
-    return await readProposalFile(id);
+    const stored = await readProposalFile(id);
+    if (!stored) return null;
+    if (parseQuoteNumber(stored.quoteNumber)) return stored;
+    try {
+      const quoteNumber = await quoteNumberForProposal(stored.id, stored.quoteId);
+      return quoteNumber ? { ...stored, quoteNumber } : stored;
+    } catch {
+      return stored;
+    }
   } catch {
     return null;
   }

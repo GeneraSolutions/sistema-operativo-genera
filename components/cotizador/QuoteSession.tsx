@@ -23,6 +23,7 @@ import {
   restoreBillPhotos,
   type SavedQuote,
 } from "@/lib/saved-quotes";
+import { parseQuoteNumber } from "@/lib/quote-number";
 import { OPEN_QUOTE_KEY } from "@/lib/saved-visits";
 import { SETTINGS_SYNCED_EVENT, syncSharedSettings } from "@/lib/shared-settings-sync";
 
@@ -49,6 +50,8 @@ interface Options {
   /** Si existe, empezar de cero recarga la página en esta dirección. */
   newHref?: string;
   onList: (quotes: SavedQuote[]) => void;
+  /** El número ya asignado, aunque el borrador local todavía no lo traiga. */
+  onNumber?: (quoteNumber: string) => void;
   /** Lista del servidor, solo si hay una cotización nueva sin tocar. */
   onRemoteList?: (quotes: SavedQuote[]) => void;
   /** Llegaron ajustes compartidos. `untouched` indica que el usuario aún no edita. */
@@ -191,22 +194,35 @@ export function useQuoteSession(options: Options) {
     refreshOthers();
   }
 
+  function applyNumber(quote?: SavedQuote | null) {
+    const quoteNumber = quote?.quoteNumber;
+    if (parseQuoteNumber(quoteNumber)) opts.current.onNumber?.(quoteNumber!);
+  }
+
+  function withSavedNumber(quote: SavedQuote, saved: SavedQuote | null): SavedQuote {
+    if (parseQuoteNumber(quote.quoteNumber) || !parseQuoteNumber(saved?.quoteNumber)) return quote;
+    return { ...quote, quoteNumber: saved!.quoteNumber };
+  }
+
   function showSaved(quote: SavedQuote) {
     const pending = loadPendingQuotes()[quote.id];
     begin(quote.id, pending ? pending.base : quote.savedAt, quote, false);
     if (opts.current.load(quote)) st.current.touched = st.current.hasDraft = true;
+    applyNumber(quote);
     pinActiveQuote(quote.id);
     sessionSet(OPEN_QUOTE_KEY, quote.id);
     setUrlQuote(quote.id);
   }
 
   function showDraft(draft: QuoteDraft, saved: SavedQuote | null) {
-    const quote = fillBillPhotosFrom(draft.quote, saved);
+    const quote = withSavedNumber(fillBillPhotosFrom(draft.quote, saved), saved);
     const pending = loadPendingQuotes()[quote.id];
     // Borradores del formato anterior no traen base.
     const base = pending ? pending.base : draft.base ?? (draft.quote.rev === 2 ? null : saved?.savedAt ?? null);
     begin(quote.id, base, saved ?? quote, true);
     opts.current.load(quote, draft);
+    applyNumber(quote);
+    applyNumber(saved);
     setRecovered(true);
     setUrlQuote(quote.id);
     if (saved) {
@@ -279,7 +295,10 @@ export function useQuoteSession(options: Options) {
       if (gen !== st.current.gen) return;
       showDraft({ ...draft, quote }, cached);
       const fresh = await fetchFreshQuote(id);
-      if (gen === st.current.gen && fresh.online) reconcile(fresh.quote);
+      if (gen === st.current.gen && fresh.online) {
+        applyNumber(fresh.quote);
+        reconcile(fresh.quote);
+      }
       return;
     }
     // Se espera la versión del servidor para no mostrar valores viejos.
@@ -328,7 +347,10 @@ export function useQuoteSession(options: Options) {
         opts.current.onRemoteList?.(list);
       }
       const mine = list.find((q) => q.id === s.id);
-      if (s.ready && mine) reconcile(mine);
+      if (s.ready && mine) {
+        applyNumber(mine);
+        reconcile(mine);
+      }
     });
     st.current.gen++;
     if (params.get("nueva") === "1" || opts.current.wantsNew?.(params)) return showNew();
@@ -370,7 +392,9 @@ export function useQuoteSession(options: Options) {
       if (!s.ready || !s.base) return;
       const gen = s.gen;
       void fetchFreshQuote(s.id).then((fresh) => {
-        if (gen === st.current.gen && fresh.online) api.current.reconcile(fresh.quote);
+        if (gen !== st.current.gen || !fresh.online) return;
+        applyNumber(fresh.quote);
+        api.current.reconcile(fresh.quote);
       });
     };
     const online = () =>
@@ -378,7 +402,9 @@ export function useQuoteSession(options: Options) {
         if (!list) return;
         opts.current.onList(list);
         const s = st.current;
-        if (s.ready) api.current.reconcile(list.find((q) => q.id === s.id) ?? null);
+        const mine = list.find((q) => q.id === s.id) ?? null;
+        applyNumber(mine);
+        if (s.ready) api.current.reconcile(mine);
       });
     const settings = () =>
       opts.current.onSettings?.({ untouched: !api.current.isDirty(), current: st.current.current });
