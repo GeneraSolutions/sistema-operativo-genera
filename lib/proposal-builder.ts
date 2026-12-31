@@ -7,7 +7,11 @@ import {
   type SystemEquipmentSpecs,
 } from "@/lib/equipment-specs";
 import type { QuoteBreakdown, QuoteEquipmentSelection } from "@/lib/quote-engine";
-import { cloneWarranties, type SystemWarranties } from "@/lib/warranties";
+import {
+  cloneWarranties,
+  DEFAULT_MAINTENANCE_TEXT,
+  type SystemWarranties,
+} from "@/lib/warranties";
 import type { ClientIdType } from "@/lib/client-party";
 import type { PaymentKind } from "@/types/proposal";
 import {
@@ -249,7 +253,14 @@ export function buildEpcProposal(input: BuildProposalInput): EpcProposal {
     npvCOP: metrics.npvCOP,
     bonuses: bonusesFromIds(input.bonusIds),
     toggles,
-    warranties: cloneWarranties(input.warranties),
+    // El texto de mantenimiento queda fijo en la propuesta publicada.
+    warranties: {
+      ...cloneWarranties(input.warranties),
+      maintenance:
+        typeof input.warranties?.maintenance === "string"
+          ? input.warranties.maintenance
+          : DEFAULT_MAINTENANCE_TEXT,
+    },
     particularTerms: cleanParticularTerms(input.particularTerms),
     datasheets: buildDatasheets(selection, [...equipment.inverters, ...equipment.batteries]),
   };

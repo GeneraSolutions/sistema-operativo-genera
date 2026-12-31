@@ -171,6 +171,7 @@ import {
 } from "@/lib/proposal-bonuses";
 import {
   cloneWarranties,
+  DEFAULT_MAINTENANCE_TEXT,
   loadCompanyWarranties,
   saveCompanyWarranties,
   warrantySummary,
@@ -359,6 +360,7 @@ function CotizadorInner() {
     costeo: false,
     propuesta: false,
     garantias: false,
+    mantenimiento: false,
     bonos: false,
     recibo: false,
   });
@@ -1538,6 +1540,8 @@ function CotizadorInner() {
     );
   }
 
+  const maintenanceText = warranties.maintenance ?? DEFAULT_MAINTENANCE_TEXT;
+  const maintenanceExtra = warranties.maintenanceExtra ?? [];
   const marginRate = quote.pl?.netMarginPercent ?? 0;
   const clientPrice = aliado ? quote.totalCapexCOP : quote.pl.totalClientCOP;
   const stepSummaries: Record<QuoteStep, string> = {
@@ -3806,6 +3810,95 @@ function CotizadorInner() {
           )}
 
           <QuoteFold
+            title="Mantenimiento"
+            summary={maintenanceText.trim().split("\n")[0].slice(0, 70) || "Sin texto"}
+            step={4}
+            open={openFolds.mantenimiento}
+            onToggle={() =>
+              setOpenFolds((s) => ({ ...s, mantenimiento: !s.mantenimiento }))
+            }
+            printHidden
+          >
+            <p className="text-xs text-[#6d7c74]">
+              Este texto aparece en la sección Mantenimiento de la cotización. Lo
+              que edite aquí es lo que ve el cliente.
+            </p>
+            <label className="mt-3 block text-sm">
+              <span className="mb-1 block font-medium">Texto de mantenimiento</span>
+              <textarea
+                rows={4}
+                className="w-full rounded-xl border border-[#d8d2c4] bg-[#fbfaf6] px-3 py-2.5"
+                value={maintenanceText}
+                onChange={(e) =>
+                  setWarranties((w) => ({ ...w, maintenance: e.target.value }))
+                }
+              />
+            </label>
+            {maintenanceExtra.map((text, index) => (
+              <div key={index} className="mt-3">
+                <div className="mb-1 flex items-center justify-between gap-2 text-sm">
+                  <span className="font-medium">Texto adicional {index + 1}</span>
+                  <button
+                    type="button"
+                    className="text-xs text-[#9b2c2c]"
+                    onClick={() =>
+                      setWarranties((w) => ({
+                        ...w,
+                        maintenanceExtra: (w.maintenanceExtra ?? []).filter((_, i) => i !== index),
+                      }))
+                    }
+                  >
+                    Quitar
+                  </button>
+                </div>
+                <textarea
+                  rows={3}
+                  className="w-full rounded-xl border border-[#d8d2c4] bg-[#fbfaf6] px-3 py-2.5"
+                  value={text}
+                  placeholder="Condiciones, visitas incluidas o alcance del mantenimiento."
+                  onChange={(e) =>
+                    setWarranties((w) => ({
+                      ...w,
+                      maintenanceExtra: (w.maintenanceExtra ?? []).map((row, i) =>
+                        i === index ? e.target.value : row
+                      ),
+                    }))
+                  }
+                />
+              </div>
+            ))}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setWarranties((w) => ({
+                    ...w,
+                    maintenanceExtra: [...(w.maintenanceExtra ?? []), ""],
+                  }))
+                }
+                className="rounded-xl bg-[#0f2a1f] px-3 py-2 text-sm font-medium text-white"
+              >
+                Agregar texto adicional
+              </button>
+              {warranties.maintenance !== undefined || maintenanceExtra.length ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setWarranties((w) => ({
+                      ...w,
+                      maintenance: undefined,
+                      maintenanceExtra: undefined,
+                    }))
+                  }
+                  className="rounded-xl border border-[#d8d2c4] bg-white px-3 py-2 text-sm"
+                >
+                  Restaurar texto GENERA
+                </button>
+              ) : null}
+            </div>
+          </QuoteFold>
+
+          <QuoteFold
             title="Garantías del sistema"
             summary={warrantySummary(warranties, includeBattery)}
             step={4}
@@ -3927,7 +4020,13 @@ function CotizadorInner() {
               </button>
               <button
                 type="button"
-                onClick={() => setWarranties(cloneWarranties())}
+                onClick={() =>
+                  setWarranties((w) => ({
+                    ...cloneWarranties(),
+                    ...(w.maintenance !== undefined ? { maintenance: w.maintenance } : {}),
+                    ...(w.maintenanceExtra ? { maintenanceExtra: w.maintenanceExtra } : {}),
+                  }))
+                }
                 className="rounded-xl border border-[#d8d2c4] bg-white px-3 py-2 text-sm"
               >
                 Restaurar valores GENERA
@@ -3937,7 +4036,7 @@ function CotizadorInner() {
                 onClick={() => {
                   saveCompanyWarranties(warranties);
                   setWarrantyFlash(
-                    "Estas garantías quedan como estándar en cotizaciones nuevas."
+                    "Estas garantías y el texto de mantenimiento quedan como estándar en cotizaciones nuevas."
                   );
                   window.setTimeout(() => setWarrantyFlash(""), 3500);
                 }}
@@ -4293,6 +4392,7 @@ type FoldKey =
   | "costeo"
   | "propuesta"
   | "garantias"
+  | "mantenimiento"
   | "bonos"
   | "recibo";
 
@@ -4300,7 +4400,7 @@ const QUOTE_STEPS: { id: QuoteStep; label: string; folds: FoldKey[] }[] = [
   { id: 1, label: "Cliente y consumo", folds: ["params", "recibo"] },
   { id: 2, label: "Equipos e instalación", folds: ["equipos", "ingenieria"] },
   { id: 3, label: "Costos y pago", folds: ["impuestos", "costeo", "pago"] },
-  { id: 4, label: "Propuesta", folds: ["garantias", "bonos", "propuesta"] },
+  { id: 4, label: "Propuesta", folds: ["garantias", "mantenimiento", "bonos", "propuesta"] },
 ];
 
 const QuoteStepContext = createContext<QuoteStep | null>(null);

@@ -12,6 +12,21 @@ export interface WarrantyItem {
 export interface SystemWarranties {
   items: WarrantyItem[];
   notes: string;
+  /** Texto de mantenimiento de la cotización. Sin definir = texto estándar. */
+  maintenance?: string;
+  /** Textos adicionales de mantenimiento. */
+  maintenanceExtra?: string[];
+}
+
+export const DEFAULT_MAINTENANCE_TEXT =
+  "Mantenimiento preventivo anual recomendado: limpieza de paneles, inspección de estructura y conexiones, revisión de inversores y monitoreo. Primer mantenimiento incluido el primer año posterior a la puesta en marcha.";
+
+/** Párrafos de mantenimiento que ve el cliente. */
+export function maintenanceParagraphs(warranties?: SystemWarranties | null): string[] {
+  const main =
+    typeof warranties?.maintenance === "string" ? warranties.maintenance : DEFAULT_MAINTENANCE_TEXT;
+  const extra = Array.isArray(warranties?.maintenanceExtra) ? warranties!.maintenanceExtra! : [];
+  return [main, ...extra].map((text) => String(text ?? "").trim()).filter(Boolean);
 }
 
 export const DEFAULT_WARRANTY_ITEMS: WarrantyItem[] = [
@@ -90,6 +105,10 @@ export function cloneWarranties(
         ? items
         : DEFAULT_WARRANTY_ITEMS.map((item) => ({ ...item })),
     notes: String(input?.notes ?? ""),
+    ...(typeof input?.maintenance === "string" ? { maintenance: input.maintenance } : {}),
+    ...(Array.isArray(input?.maintenanceExtra)
+      ? { maintenanceExtra: input.maintenanceExtra.map((text) => String(text ?? "")) }
+      : {}),
   };
 }
 

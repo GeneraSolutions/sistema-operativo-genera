@@ -11,6 +11,7 @@ import { proposalPlace } from "@/lib/proposal-place";
 import { summarizeServiceCommercialLines } from "@/lib/service-quote";
 import {
   cloneWarranties,
+  maintenanceParagraphs,
   serviceWarrantiesFromSaved,
   visibleWarrantyItems,
   yearsLabel,
@@ -715,7 +716,14 @@ export function EpcProposalClassic({
                 ? "Según la descripción de esta oferta. Puede incluir mano de obra, instalación y equipos del inventario."
                 : isEquipos
                   ? "Esta oferta cubre únicamente los equipos listados, con fichas de fábrica cuando estén disponibles. Entrega en las condiciones comerciales de esta cotización. No incluye instalación, tableros, cableado de obra, RETIE ni tramites UPME."
-                  : "Mantenimiento preventivo anual recomendado: limpieza de paneles, inspección de estructura y conexiones, revisión de inversores y monitoreo. Primer mantenimiento incluido el primer año posterior a la puesta en marcha."}
+                  : null}
+              {!isSimpleOffer
+                ? maintenanceParagraphs(warranties).map((text, i) => (
+                    <span key={i} className={`block whitespace-pre-line ${i ? "mt-2" : ""}`}>
+                      {text}
+                    </span>
+                  ))
+                : null}
             </p>
           </div>
           <div>

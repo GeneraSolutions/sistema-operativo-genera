@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { formatDocDate } from "@/components/informes/DocSheet";
 import { EpcProposalClassic } from "@/components/proposal/EpcProposalClassic";
@@ -14,6 +14,8 @@ import { proposalPlace } from "@/lib/proposal-place";
 import { summarizeServiceCommercialLines } from "@/lib/service-quote";
 import {
   cloneWarranties,
+  DEFAULT_MAINTENANCE_TEXT,
+  maintenanceParagraphs,
   serviceWarrantiesFromSaved,
   visibleWarrantyItems,
   yearsLabel,
@@ -30,33 +32,11 @@ import { formatSpec } from "@/lib/equipment-specs";
 
 const num = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 });
 
-const MODEL_KEY = "genera-quote-model";
 type QuoteModel = "actual" | "tablero";
 
-function readQuoteModel(value: string | null): QuoteModel | null {
-  if (value === "tablero") return "tablero";
-  if (value === "actual" || value === "anterior") return "actual";
-  return null;
-}
-
+/** Toda cotización abre en el modelo Actual; Tablero es una vista opcional. */
 function useQuoteModel(): [QuoteModel, (next: QuoteModel) => void] {
-  const [model, setModel] = useState<QuoteModel>("tablero");
-  useEffect(() => {
-    const saved = readQuoteModel(window.localStorage.getItem(MODEL_KEY));
-    if (saved) setModel(saved);
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== MODEL_KEY) return;
-      const next = readQuoteModel(event.newValue);
-      if (next) setModel(next);
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
-  const choose = (next: QuoteModel) => {
-    setModel(next);
-    window.localStorage.setItem(MODEL_KEY, next);
-  };
-  return [model, choose];
+  return useState<QuoteModel>("actual");
 }
 
 export function EpcProposalView({
@@ -208,7 +188,7 @@ export function EpcProposalView({
       >
         Tablero
       </button>
-      <em>La cotización que usas hoy, o esta propuesta.</em>
+      <em>{embedded ? "Actual es la vista principal; Tablero es opcional." : "Vista opcional de la cotización."}</em>
     </div>
   );
 
@@ -574,12 +554,25 @@ export function EpcProposalView({
               <div className="is-wide">
                 <span>
                   Mantenimiento
-                  <em>
-                    Limpieza de paneles, estructura, conexiones, inversor y monitoreo.
-                    Primer año incluido después de la puesta en marcha.
-                  </em>
+                  {typeof p.warranties?.maintenance === "string" ? (
+                    maintenanceParagraphs(warranties).map((text, i) => (
+                      <em key={i} className="whitespace-pre-line">
+                        {text}
+                      </em>
+                    ))
+                  ) : (
+                    // Enlaces publicados antes de que el texto fuera editable.
+                    <em>
+                      Limpieza de paneles, estructura, conexiones, inversor y monitoreo.
+                      Primer año incluido después de la puesta en marcha.
+                    </em>
+                  )}
                 </span>
-                <b>Año 1</b>
+                {typeof p.warranties?.maintenance !== "string" ||
+                (warranties.maintenance === DEFAULT_MAINTENANCE_TEXT &&
+                  !warranties.maintenanceExtra?.some((t) => t.trim())) ? (
+                  <b>Año 1</b>
+                ) : null}
               </div>
             )}
             {warrantyItems.map((item) => (
