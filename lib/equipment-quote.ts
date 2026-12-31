@@ -195,6 +195,7 @@ export function equipmentQuoteTotals(
 
 export function buildEquipmentProposal(input: {
   id?: string;
+  quoteNumber?: string;
   issuedAt?: string;
   validUntilDays: number;
   clientName: string;
@@ -286,6 +287,7 @@ export function buildEquipmentProposal(input: {
 
   return {
     id: input.id ?? crypto.randomUUID(),
+    quoteNumber: input.quoteNumber?.trim() || undefined,
     kind: "equipos",
     createdAt: (input.issuedAt || new Date().toLocaleDateString("en-CA")).slice(
       0,

@@ -115,6 +115,8 @@ export interface ParticularTerm {
 
 export interface EpcProposal {
   id: string;
+  /** Consecutivo de la cotización, por ejemplo 2026-001. */
+  quoteNumber?: string;
   /** epc = planta; equipos = SKUs; servicios = instalación u otros (texto libre + ítems). */
   kind?: ProposalKind;
   /** Alcance escrito a mano (cotizador de servicios). */

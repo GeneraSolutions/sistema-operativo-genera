@@ -30,6 +30,7 @@ import type {
 
 export interface BuildProposalInput {
   id?: string;
+  quoteNumber?: string;
   clientName: string;
   clientCity: string;
   clientEmail?: string;
@@ -183,6 +184,7 @@ export function buildEpcProposal(input: BuildProposalInput): EpcProposal {
 
   return {
     id: input.id ?? crypto.randomUUID(),
+    quoteNumber: input.quoteNumber?.trim() || undefined,
     kind: "epc",
     createdAt: (input.issuedAt || new Date().toLocaleDateString("en-CA")).slice(
       0,

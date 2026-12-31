@@ -213,6 +213,7 @@ export function EpcProposalView({
               companyName={p.companyName}
             />
             <p>
+              {p.quoteNumber ? `${p.quoteNumber} · ` : ""}
               {formatDocDate(p.createdAt)}
               <span> · {p.validUntilDays} días</span>
             </p>

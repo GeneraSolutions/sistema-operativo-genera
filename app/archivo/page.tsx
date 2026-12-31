@@ -25,6 +25,7 @@ import {
   type SavedQuote,
 } from "@/lib/saved-quotes";
 import { syncQuotes } from "@/lib/quote-sync";
+import { quoteListTitle, quotesWithDisplayNumbers } from "@/lib/quote-number";
 import { clearQuoteDraft } from "@/lib/quote-draft";
 import {
   OPEN_QUOTE_KEY,
@@ -113,7 +114,7 @@ export default function ArchivoPage() {
   const showAliados = aliadoQuotes.length > 0;
 
   function refresh() {
-    setQuotes(loadSavedQuotes());
+    setQuotes(quotesWithDisplayNumbers(loadSavedQuotes()));
     setVisits(loadSavedVisits());
     setReports(loadSavedReports());
   }
@@ -121,7 +122,7 @@ export default function ArchivoPage() {
   useEffect(() => {
     refresh();
     void syncQuotes({ uploadLegacy: true }).then((list) => {
-      if (list) setQuotes(list);
+      if (list) setQuotes(quotesWithDisplayNumbers(list));
       else setFlash("No se pudo actualizar el archivo desde el servidor.");
     });
     const localVisits = loadSavedVisits();
@@ -181,6 +182,7 @@ export default function ArchivoPage() {
           matches(
             query,
             hay([
+              q.quoteNumber,
               q.name,
               q.clientName,
               q.clientCity,
@@ -204,6 +206,7 @@ export default function ArchivoPage() {
           matches(
             query,
             hay([
+              q.quoteNumber,
               q.name,
               q.clientName,
               q.partnerCompanyName,
@@ -376,7 +379,7 @@ export default function ArchivoPage() {
             <FileRow
               key={q.id}
               icon={Calculator}
-              title={q.clientName || q.name || "Sin cliente"}
+              title={quoteListTitle(q)}
               meta={[
                 q.kind === "equipos"
                   ? "Solo equipos"
@@ -502,7 +505,7 @@ export default function ArchivoPage() {
             <FileRow
               key={q.id}
               icon={Handshake}
-              title={q.clientName || q.name || "Sin cliente"}
+              title={quoteListTitle(q)}
               meta={[
                 q.partnerCompanyName || q.savedByName || q.savedBy,
                 q.kind === "equipos"

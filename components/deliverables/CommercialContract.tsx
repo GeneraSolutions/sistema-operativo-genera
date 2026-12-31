@@ -142,7 +142,7 @@ export function CommercialContract({
       }
       kicker="Documento contractual · Genera Solutions SAS"
       title={title}
-      subtitle={`Elaborado a partir de la cotización ${p.id.slice(0, 8).toUpperCase()} del ${p.createdAt}. Las partes lo revisan para decidir el cierre. No sustituye la firma manuscrita o electrónica de ambas partes.`}
+      subtitle={`Elaborado a partir de la cotización ${p.quoteNumber || p.id.slice(0, 8).toUpperCase()} del ${p.createdAt}. Las partes lo revisan para decidir el cierre. No sustituye la firma manuscrita o electrónica de ambas partes.`}
     >
       <Clause k="intro" className="text-sm leading-7 text-[#4d5c55]">
         En {p.clientCity || GENERA_LEGAL.city}, a {todayLabel()}, se celebra el
@@ -197,7 +197,7 @@ export function CommercialContract({
       <Article k="art.anexo" title="Artículo 2. Anexo — la cotización">
         <Clause k="anexo.texto" className={P}>
           La cotización comercial identificada con el código{" "}
-          <strong>{p.id}</strong>, vigencia {p.validUntilDays} días, forma parte
+          <strong>{p.quoteNumber || p.id}</strong>, vigencia {p.validUntilDays} días, forma parte
           integral de este contrato. En caso de contradicción entre este texto y
           la cotización sobre precio, cantidades o equipos, prevalece la
           cotización publicada. En lo demás, prevalece este contrato.

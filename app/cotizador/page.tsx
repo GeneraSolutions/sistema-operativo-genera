@@ -120,6 +120,7 @@ import {
   withQuoteCatalog,
   type SavedQuote,
 } from "@/lib/saved-quotes";
+import { quoteRecentLabel, quotesWithDisplayNumbers } from "@/lib/quote-number";
 import { FoldBoundary } from "@/components/FoldBoundary";
 import { clearQuoteDraft } from "@/lib/quote-draft";
 import { saveQuoteEverywhere } from "@/lib/quote-sync";
@@ -338,6 +339,7 @@ function CotizadorInner() {
   const [executionDays, setExecutionDays] = useState(7);
   const [validUntilDays, setValidUntilDays] = useState(15);
   const [issuedAt, setIssuedAt] = useState(() => localISODate());
+  const [quoteNumber, setQuoteNumber] = useState("");
   const [siteImageDataUrl, setSiteImageDataUrl] = useState("");
   const [logoHeight, setLogoHeight] = useState(80);
   const [siteLat, setSiteLat] = useState(4.71);
@@ -470,7 +472,7 @@ function CotizadorInner() {
     snapshot: () => snapshotCurrent(),
     step: () => quoteStep,
     extra: () => (visitLinked ? { visitLinked: true } : undefined),
-    onList: setSavedQuotes,
+    onList: (list) => setSavedQuotes(quotesWithDisplayNumbers(list)),
     wantsNew: (params) =>
       !params.get("quote") &&
       ["kwp", "cliente", "ciudad", "tarifa", "visita", "ley1715"].some((k) => params.has(k)),
@@ -515,6 +517,8 @@ function CotizadorInner() {
       setParticularTerms([]);
       setContractEdits({});
       saveLocalContractEdits({});
+      setQuoteNumber("");
+      setCommercialProposalId("");
       setIncludeBattery(true);
       setBatteryKwh(PLANT_DEFAULT_BATTERY_KWH);
       const initial = buildPlantDefaultLines(items, kwpStart);
@@ -705,6 +709,7 @@ function CotizadorInner() {
     if (!hydrated) return null;
     return buildEpcProposal({
       id: "preview",
+      quoteNumber: quoteNumber || undefined,
       clientName,
       clientCity,
       clientEmail,
@@ -788,6 +793,7 @@ function CotizadorInner() {
     executionDays,
     validUntilDays,
     issuedAt,
+    quoteNumber,
     siteImageDataUrl,
     logoHeight,
     advancePercent,
@@ -932,7 +938,15 @@ function CotizadorInner() {
       },
     };
     setToggles(nextToggles);
-    const proposal = { ...liveProposal, id, toggles: nextToggles };
+    const saved = await persistQuote({ toggles: nextToggles });
+    const number = saved?.quote.quoteNumber || quoteNumber;
+    if (number) setQuoteNumber(number);
+    const proposal = {
+      ...liveProposal,
+      id,
+      quoteNumber: number || undefined,
+      toggles: nextToggles,
+    };
     saveProposal(proposal);
     setPublishingLink(true);
     try {
@@ -1012,6 +1026,7 @@ function CotizadorInner() {
       name: `${clientNameCopy} · ${source.systemKwp} kWp`,
       savedAt: new Date().toISOString(),
       commercialProposalId: undefined,
+      quoteNumber: undefined,
       quoteLines: lines,
       qty: lines.length ? qtyFromLines(lines) : source.qty,
       qtyLocked: true,
@@ -1034,6 +1049,7 @@ function CotizadorInner() {
   /** Arma equipos de inventario para el rango, sin tocar el cliente ni el recibo. */
   function startScale(scale: QuoteScale) {
     session.detach();
+    setQuoteNumber("");
     setCommercialProposalId("");
     setScaleId(scale.id);
     setSystemKwp(scale.startKwp);
@@ -1052,6 +1068,8 @@ function CotizadorInner() {
   /** Copia el armado de una cotización guardada. Deja el cliente y el recibo como están. */
   function applySimilar(q: SavedQuote) {
     session.detach();
+    setQuoteNumber("");
+    setCommercialProposalId("");
     setQuoteCatalog(q.catalogItems ?? []);
     addonsFrozen.current = true;
     lockQuantities(true);
@@ -1332,6 +1350,7 @@ function CotizadorInner() {
       catalogItems: catalogForQuote(quoteLinesRef.current, catalog),
       name: name || `${clientName} · ${systemKwp} kWp`,
       savedAt: new Date().toISOString(),
+      quoteNumber: quoteNumber || undefined,
       clientName,
       clientCity,
       clientEmail,
@@ -1404,7 +1423,8 @@ function CotizadorInner() {
   async function persistQuote(patch?: Partial<SavedQuote>) {
     lockQuantities(true);
     const result = await session.save(patch);
-    if (!result) return;
+    if (!result) return result;
+    if (result.quote.quoteNumber) setQuoteNumber(result.quote.quoteNumber);
     if (result.status === "saved") {
       const leadId = sessionStorage.getItem(OPEN_LEAD_KEY);
       if (leadId) {
@@ -1426,6 +1446,7 @@ function CotizadorInner() {
       ),
       result.status === "saved" ? 4500 : 9000
     );
+    return result;
   }
   function applyParty(party: ClientParty) {
     setClientParty(party);
@@ -1506,6 +1527,7 @@ function CotizadorInner() {
     setExecutionDays(q.executionDays);
     setValidUntilDays(q.validUntilDays ?? 15);
     setIssuedAt(q.issuedAt || localISODate());
+    setQuoteNumber(q.quoteNumber || "");
     setSiteImageDataUrl(q.siteImageDataUrl ?? "");
     setLogoHeight(q.logoHeight ?? 80);
     setAdvancePercent(q.twoStartPercent ?? q.advancePercent);
@@ -1739,11 +1761,13 @@ function CotizadorInner() {
 
   return (
     <AppShell
-      title="Cotizador paramétrico"
+      title={quoteNumber ? `Cotización ${quoteNumber}` : "Cotizador paramétrico"}
       subtitle={
-        aliado
-          ? "Equipos a su costo de compra. Genera Solutions SAS entra solo con la instalación."
-          : "1 kWp → 5.000 kWp · Propuesta comercial en segundos"
+        quoteNumber
+          ? aliado
+            ? "Equipos a su costo de compra. Genera Solutions SAS entra solo con la instalación."
+            : "1 kWp → 5.000 kWp · Propuesta comercial en segundos"
+          : "El número se asigna al guardar. Cada año vuelve a 001."
       }
       actions={
         <>
@@ -1780,7 +1804,7 @@ function CotizadorInner() {
                         }}
                       >
                         <FileText size={15} />
-                        <span>{q.name}</span>
+                        <span>{quoteRecentLabel(q)}</span>
                       </button>
                       <button
                         type="button"
@@ -1791,7 +1815,7 @@ function CotizadorInner() {
                           if (!confirm(`¿Eliminar la cotización guardada "${q.name}"?`)) return;
                           deleteSavedQuote(q.id);
                           clearQuoteDraft(q.id);
-                          setSavedQuotes(loadSavedQuotes());
+                          setSavedQuotes(quotesWithDisplayNumbers(loadSavedQuotes()));
                           const removal = fetch(
                             `/api/archivo?quote=${encodeURIComponent(q.id)}`,
                             { method: "DELETE", keepalive: true }
@@ -1841,8 +1865,14 @@ function CotizadorInner() {
     >
       <QuoteSessionBanner
         session={session}
-        onCopy={() => setCommercialProposalId("")}
-        onSaved={(r) => showSaveFlash(saveMessage(r, "Cotización guardada."), 7000)}
+        onCopy={() => {
+          setCommercialProposalId("");
+          setQuoteNumber("");
+        }}
+        onSaved={(r) => {
+          if (r.quote.quoteNumber) setQuoteNumber(r.quote.quoteNumber);
+          showSaveFlash(saveMessage(r, "Cotización guardada."), 7000);
+        }}
       />
       <RequirementBrief
         inventory={inventory}
@@ -4648,7 +4678,10 @@ function ScaleMatches({
             return (
               <li key={q.id}>
                 <div className="min-w-0">
-                  <p className="os-scale-name">{q.clientName || q.name}</p>
+                  <p className="os-scale-name">
+                    {q.quoteNumber ? `${q.quoteNumber} · ` : ""}
+                    {q.clientName || q.name}
+                  </p>
                   <p className="os-scale-meta">
                     {q.monthlyConsumption > 0
                       ? `${numFmt.format(q.monthlyConsumption)} kWh/mes`

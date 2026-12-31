@@ -66,6 +66,7 @@ import {
   withQuoteCatalog,
   type SavedQuote,
 } from "@/lib/saved-quotes";
+import { quoteRecentLabel, quotesWithDisplayNumbers } from "@/lib/quote-number";
 import {
   clearPendingSubinvQuote,
   mergeQuoteLinesWithSub,
@@ -142,6 +143,7 @@ function CotizadorEquiposInner() {
   const [taxConfig, setTaxConfig] = useState<ColombiaTaxConfig>(DEFAULT_TAX_CONFIG);
   const [validUntilDays, setValidUntilDays] = useState(15);
   const [issuedAt, setIssuedAt] = useState(() => localISODate());
+  const [quoteNumber, setQuoteNumber] = useState("");
   const [advancePercent, setAdvancePercent] = useState(50);
   const [paymentKind, setPaymentKind] = useState<PaymentKind>("two_shot");
   const [particularTerms, setParticularTerms] = useState<ParticularTerm[]>([]);
@@ -182,7 +184,7 @@ function CotizadorEquiposInner() {
   const session = useQuoteSession({
     desk: "equipos",
     snapshot: () => snapshotCurrent(),
-    onList: setSavedQuotes,
+    onList: (list) => setSavedQuotes(quotesWithDisplayNumbers(list)),
     wantsNew: (params) => !params.get("quote") && Boolean(peekPendingSubinvQuote()),
     prepare: () => {
       setInventory(loadInventory());
@@ -220,6 +222,7 @@ function CotizadorEquiposInner() {
     if (!hydrated) return null;
     const proposal = buildEquipmentProposal({
       id: "preview",
+      quoteNumber: quoteNumber || undefined,
       issuedAt,
       validUntilDays,
       clientName,
@@ -252,6 +255,7 @@ function CotizadorEquiposInner() {
   }, [
     hydrated,
     issuedAt,
+    quoteNumber,
     validUntilDays,
     clientName,
     clientCity,
@@ -347,6 +351,7 @@ function CotizadorEquiposInner() {
     setChargeIva(q.chargeIva);
     setValidUntilDays(q.validUntilDays ?? 15);
     setIssuedAt(q.issuedAt || localISODate());
+    setQuoteNumber(q.quoteNumber || "");
     setAdvancePercent(q.advancePercent || 50);
     setPaymentKind(
       q.paymentKind === "one_shot" || q.paymentKind === "two_shot"
@@ -398,6 +403,7 @@ function CotizadorEquiposInner() {
           quoteLines.length === 1 ? "" : "s"
         }`,
       savedAt: new Date().toISOString(),
+      quoteNumber: quoteNumber || undefined,
       clientName: clientName || "Cliente",
       clientCity,
       clientEmail,
@@ -453,9 +459,11 @@ function CotizadorEquiposInner() {
 
   async function persistQuote(patch?: Partial<SavedQuote>) {
     const result = await session.save(patch);
-    if (!result) return;
+    if (!result) return result;
+    if (result.quote.quoteNumber) setQuoteNumber(result.quote.quoteNumber);
     setSaveFlash(saveMessage(result, "Cotización de equipos guardada."));
     window.setTimeout(() => setSaveFlash(""), result.status === "saved" ? 4000 : 9000);
+    return result;
   }
 
   async function publishCommercial(opts?: {
@@ -479,7 +487,15 @@ function CotizadorEquiposInner() {
       },
     };
     setToggles(nextToggles);
-    const proposal = { ...liveProposal, id, toggles: nextToggles };
+    const saved = await persistQuote({ toggles: nextToggles });
+    const number = saved?.quote.quoteNumber || quoteNumber;
+    if (number) setQuoteNumber(number);
+    const proposal = {
+      ...liveProposal,
+      id,
+      quoteNumber: number || undefined,
+      toggles: nextToggles,
+    };
     saveProposal(proposal);
     setPublishingLink(true);
     try {
@@ -568,8 +584,12 @@ function CotizadorEquiposInner() {
 
   return (
     <AppShell
-      title="Cotizador de equipos"
-      subtitle="Hasta 12 ítems · sin proyecto llave en mano"
+      title={quoteNumber ? `Cotización ${quoteNumber}` : "Cotizador de equipos"}
+      subtitle={
+        quoteNumber
+          ? "Hasta 12 ítems · sin proyecto llave en mano"
+          : "El número se asigna al guardar. Cada año vuelve a 001."
+      }
     >
       <div className="mb-4 flex flex-wrap gap-2 print:hidden">
         <button
@@ -650,8 +670,14 @@ function CotizadorEquiposInner() {
       </div>
       <QuoteSessionBanner
         session={session}
-        onCopy={() => setCommercialProposalId("")}
-        onSaved={(r) => setSaveFlash(saveMessage(r, "Cotización de equipos guardada."))}
+        onCopy={() => {
+          setCommercialProposalId("");
+          setQuoteNumber("");
+        }}
+        onSaved={(r) => {
+          if (r.quote.quoteNumber) setQuoteNumber(r.quote.quoteNumber);
+          setSaveFlash(saveMessage(r, "Cotización de equipos guardada."));
+        }}
       />
       {saveFlash ? <p className="mb-3 text-sm text-[#1f6b45]">{saveFlash}</p> : null}
       {commercialProposalId ? <ClientQuoteShare proposalId={commercialProposalId} /> : null}
@@ -679,7 +705,7 @@ function CotizadorEquiposInner() {
               className="mr-2 underline"
               onClick={() => session.switchTo(q.id)}
             >
-              {q.name}
+              {quoteRecentLabel(q)}
             </button>
           ))}
         </p>

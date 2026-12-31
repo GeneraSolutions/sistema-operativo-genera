@@ -131,6 +131,7 @@ async function flushPending() {
         saveId: crypto.randomUUID(),
         name: `${local.name} (copia sin sincronizar)`,
         commercialProposalId: undefined,
+        quoteNumber: undefined,
       };
       const saved = await upload(copy, null);
       if (saved.status === "saved") {

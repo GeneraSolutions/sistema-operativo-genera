@@ -1,6 +1,11 @@
 import { persistDelete, persistGet, persistGetStrict, persistSet } from "@/lib/persist";
 import type { SavedQuote } from "@/lib/saved-quotes";
 import { mergeQuotes, pickRicher } from "@/lib/saved-quotes";
+import {
+  assignMissingQuoteNumbers,
+  parseQuoteNumber,
+  type QuoteSeq,
+} from "@/lib/quote-number";
 import type { SavedVisit } from "@/lib/saved-visits";
 import { mergeVisits } from "@/lib/saved-visits";
 import type { ObraJob } from "@/lib/obra";
@@ -24,6 +29,7 @@ import {
 } from "@/lib/solarwin";
 
 const QUOTES_KEY = "genera:archivo-quotes";
+const QUOTE_SEQ_KEY = "genera:archivo-quote-seq";
 const DELETED_QUOTES_KEY = "genera:archivo-quote-deleted";
 const VISITS_KEY = "genera:archivo-visits";
 const QUOTE_IDS_KEY = "genera:archivo-quote-ids";
@@ -118,15 +124,11 @@ async function loadQuoteIds(): Promise<string[]> {
 }
 
 export async function loadArchivoQuote(id: string): Promise<SavedQuote | null> {
-  const [marks, quote] = await Promise.all([
-    loadDeletedQuoteMarks(),
-    persistGetStrict<SavedQuote>(quoteItemKey(id)),
-  ]);
-  if (!quote?.id || quoteStillDeleted(quote, marks)) return null;
-  return quote;
+  const quotes = await loadArchivoQuotes();
+  return quotes.find((quote) => quote.id === id) ?? null;
 }
 
-export async function loadArchivoQuotes(): Promise<SavedQuote[]> {
+async function loadArchivoQuotesRaw(): Promise<SavedQuote[]> {
   const [marks, ids] = await Promise.all([
     loadDeletedQuoteMarks(),
     persistGetStrict<string[]>(QUOTE_IDS_KEY),
@@ -147,6 +149,47 @@ export async function loadArchivoQuotes(): Promise<SavedQuote[]> {
   return Array.isArray(legacy)
     ? legacy.filter((q) => q?.id && !quoteStillDeleted(q, marks))
     : [];
+}
+
+async function loadQuoteSeq(): Promise<QuoteSeq> {
+  const stored = await persistGetStrict<QuoteSeq>(QUOTE_SEQ_KEY);
+  if (!stored || typeof stored !== "object") return {};
+  const seq: QuoteSeq = {};
+  for (const [year, value] of Object.entries(stored)) {
+    const n = Number(value);
+    if (/^\d{4}$/.test(year) && Number.isInteger(n) && n > 0) seq[year] = n;
+  }
+  return seq;
+}
+
+let quoteNumberChain: Promise<unknown> = Promise.resolve();
+
+function withQuoteNumberLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = quoteNumberChain.then(fn, fn);
+  quoteNumberChain = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+/** Asigna número a las cotizaciones que aún no lo tienen. Un número ya dado no cambia. */
+async function ensureQuoteNumbersUnlocked(): Promise<SavedQuote[]> {
+  const quotes = await loadArchivoQuotesRaw();
+  const seq = await loadQuoteSeq();
+  const filled = assignMissingQuoteNumbers(quotes, seq);
+  for (const quote of filled.changed) {
+    await persistSet(quoteItemKey(quote.id), slimQuote(quote));
+  }
+  const seqChanged =
+    filled.changed.length > 0 ||
+    Object.keys(filled.seq).some((year) => filled.seq[year] !== seq[year]);
+  if (seqChanged) await persistSet(QUOTE_SEQ_KEY, filled.seq);
+  return filled.quotes;
+}
+
+export async function loadArchivoQuotes(): Promise<SavedQuote[]> {
+  return withQuoteNumberLock(() => ensureQuoteNumbersUnlocked());
 }
 
 async function rememberQuoteIds(add: string[], marks: DeletedQuoteMark[]) {
@@ -175,43 +218,64 @@ export async function writeArchivoQuote(
   quote: SavedQuote,
   opts: { base?: string | null; force?: boolean; canWrite?: (current: SavedQuote) => boolean } = {}
 ): Promise<QuoteWriteResult | { status: "forbidden" }> {
-  const [marks, current] = await Promise.all([
-    loadDeletedQuoteMarks(),
-    persistGetStrict<SavedQuote>(quoteItemKey(quote.id)),
-  ]);
-  if (current?.id && opts.canWrite && !opts.canWrite(current)) return { status: "forbidden" };
-  if (quoteStillDeleted(quote, marks)) return { status: "deleted" };
+  return withQuoteNumberLock(async () => {
+    await ensureQuoteNumbersUnlocked();
+    const [marks, current] = await Promise.all([
+      loadDeletedQuoteMarks(),
+      persistGetStrict<SavedQuote>(quoteItemKey(quote.id)),
+    ]);
+    if (current?.id && opts.canWrite && !opts.canWrite(current)) return { status: "forbidden" };
+    if (quoteStillDeleted(quote, marks)) return { status: "deleted" };
 
-  let next = slimQuote(quote);
-  if (current?.id) {
-    if (quote.saveId && current.saveId === quote.saveId) {
-      await rememberQuoteIds([current.id], marks);
-      return { status: "saved", quote: current };
+    let next = slimQuote(quote);
+    if (current?.id) {
+      if (quote.saveId && current.saveId === quote.saveId) {
+        await rememberQuoteIds([current.id], marks);
+        return { status: "saved", quote: current };
+      }
+      const checked = opts.base !== undefined;
+      if (!opts.force) {
+        const stale = checked
+          ? stamp(opts.base) !== stamp(current.savedAt)
+          : stamp(quote.savedAt) <= stamp(current.savedAt);
+        if (stale) return { status: "conflict", quote: current };
+      }
+      next = pickRicher(next, current);
     }
-    const checked = opts.base !== undefined;
-    if (!opts.force) {
-      const stale = checked
-        ? stamp(opts.base) !== stamp(current.savedAt)
-        : stamp(quote.savedAt) <= stamp(current.savedAt);
-      if (stale) return { status: "conflict", quote: current };
+    if (opts.base !== undefined || opts.force) {
+      // La hora del servidor ordena las versiones aunque un reloj esté corrido.
+      next = {
+        ...next,
+        savedAt: new Date(Math.max(Date.now(), stamp(current?.savedAt) + 1)).toISOString(),
+      };
     }
-    next = pickRicher(next, current);
-  }
-  if (opts.base !== undefined || opts.force) {
-    // La hora del servidor ordena las versiones aunque un reloj esté corrido.
-    next = {
-      ...next,
-      savedAt: new Date(Math.max(Date.now(), stamp(current?.savedAt) + 1)).toISOString(),
-    };
-  }
-  let liveMarks = marks;
-  if (deletedAtOf(marks, quote.id) != null) {
-    await forgetDeletedQuoteMark(quote.id);
-    liveMarks = marks.filter((m) => m.id !== quote.id);
-  }
-  await persistSet(quoteItemKey(next.id), next);
-  await rememberQuoteIds([next.id], liveMarks);
-  return { status: "saved", quote: next };
+    // El número lo pone el servidor. Una copia no hereda el de la original.
+    const kept = parseQuoteNumber(current?.quoteNumber)
+      ? current?.quoteNumber
+      : undefined;
+    if (kept) {
+      next = { ...next, quoteNumber: kept };
+    } else {
+      const quotes = await loadArchivoQuotesRaw();
+      const seq = await loadQuoteSeq();
+      const pending = { ...slimQuote(next), quoteNumber: undefined };
+      const filled = assignMissingQuoteNumbers(
+        [...quotes.filter((row) => row.id !== pending.id), pending],
+        seq
+      );
+      const numbered = filled.quotes.find((row) => row.id === pending.id);
+      next = { ...next, quoteNumber: numbered?.quoteNumber };
+      await persistSet(QUOTE_SEQ_KEY, filled.seq);
+    }
+    let liveMarks = marks;
+    if (deletedAtOf(marks, quote.id) != null) {
+      await forgetDeletedQuoteMark(quote.id);
+      liveMarks = marks.filter((m) => m.id !== quote.id);
+    }
+    await persistSet(quoteItemKey(next.id), next);
+    await rememberQuoteIds([next.id], liveMarks);
+    return { status: "saved", quote: next };
+  });
 }
 
 /** Cambia solo las condiciones particulares y los ajustes del contrato. */
@@ -248,9 +312,13 @@ export async function upsertArchivoQuotes(
       if (current?.id) {
         if (canWrite && !canWrite(current)) return null;
         if (stamp(quote.savedAt) <= stamp(current.savedAt)) return current.id;
-        await persistSet(quoteItemKey(quote.id), pickRicher(quote, current));
+        const merged = pickRicher(quote, current);
+        await persistSet(quoteItemKey(quote.id), {
+          ...merged,
+          quoteNumber: current.quoteNumber || merged.quoteNumber,
+        });
       } else {
-        await persistSet(quoteItemKey(quote.id), quote);
+        await persistSet(quoteItemKey(quote.id), { ...quote, quoteNumber: undefined });
       }
       if (deletedAtOf(marks, quote.id) != null) await forgetDeletedQuoteMark(quote.id);
       return quote.id;
@@ -258,6 +326,7 @@ export async function upsertArchivoQuotes(
   );
   const ids = written.filter((id): id is string => Boolean(id));
   if (ids.length) await rememberQuoteIds(ids, await loadDeletedQuoteMarks());
+  if (ids.length) await withQuoteNumberLock(() => ensureQuoteNumbersUnlocked());
 }
 
 export async function loadArchivoVisits(): Promise<SavedVisit[]> {

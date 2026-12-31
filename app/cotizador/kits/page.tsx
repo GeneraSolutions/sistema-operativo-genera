@@ -32,6 +32,7 @@ import {
   withQuoteCatalog,
   type SavedQuote,
 } from "@/lib/saved-quotes";
+import { quoteRecentLabel, quotesWithDisplayNumbers } from "@/lib/quote-number";
 import {
   buildServiceProposal,
   serviceQuoteTotals,
@@ -106,6 +107,7 @@ function KitsInner() {
   const [gain, setGain] = useState(20);
 
   const [commercialProposalId, setCommercialProposalId] = useState("");
+  const [quoteNumber, setQuoteNumber] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [allQuotes, setAllQuotes] = useState<SavedQuote[]>([]);
   const [flash, setFlash] = useState("");
@@ -150,7 +152,7 @@ function KitsInner() {
       setCustomCats(loadCustomCategories());
       setKits(loadSolarKits(items));
     },
-    onList: setAllQuotes,
+    onList: (list) => setAllQuotes(quotesWithDisplayNumbers(list)),
     onRemoteList: (list) => {
       // Sin copia local, la lista base llega del servidor.
       if (waitingRemote.current && list.some((q) => q.kind === "kits")) {
@@ -174,6 +176,7 @@ function KitsInner() {
       setDraft(opened);
       setActiveId(opened.id);
       setCommercialProposalId(quote.commercialProposalId ?? "");
+      setQuoteNumber(quote.quoteNumber || "");
       setClientName(quote.clientName || "");
       setClientCity(quote.clientCity || "");
       setChargeIva(quote.chargeIva);
@@ -186,6 +189,7 @@ function KitsInner() {
       waitingRemote.current = !local.some((q) => q.kind === "kits");
       setQuoteCatalog([]);
       setCommercialProposalId("");
+      setQuoteNumber("");
       setClientName("");
       setClientCity("");
       setChargeIva(true);
@@ -233,6 +237,7 @@ function KitsInner() {
     if (!draft || !quoteLines.length) return null;
     const built = buildServiceProposal({
       id: session.id() || undefined,
+      quoteNumber: quoteNumber || undefined,
       issuedAt: localISODate(),
       validUntilDays: 15,
       clientName: clientName || "Cliente",
@@ -257,7 +262,7 @@ function KitsInner() {
       kitLoadNote: householdNote(supply.inverterKw, supply.batteryKwh, householdLoads),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, quoteLines.length, clientName, clientCity, totals, warranties, catalog]);
+  }, [draft, quoteLines.length, clientName, clientCity, totals, warranties, catalog, quoteNumber]);
 
   function choose(kit: SolarKit) {
     waitingRemote.current = false;
@@ -266,6 +271,7 @@ function KitsInner() {
     setActiveId(kit.id);
     setDraft(structuredClone(kit));
     setCommercialProposalId("");
+    setQuoteNumber("");
     setShowDoc(false);
     setFlash("");
   }
@@ -413,6 +419,7 @@ function KitsInner() {
     setDraft(kit);
     setActiveId(kit.id);
     setCommercialProposalId("");
+    setQuoteNumber("");
     setShowDoc(false);
   }
 
@@ -424,6 +431,7 @@ function KitsInner() {
       kind: "kits",
       name: `${draft.name} · ${clientName || "Cliente"}`,
       savedAt: new Date().toISOString(),
+      quoteNumber: quoteNumber || undefined,
       serviceDescription: draft.investmentText?.trim() || kitInvestmentText(draft.sizeLabel || ""),
       kitSizeLabel: draft.sizeLabel,
       kitLoads: draft.householdLoads,
@@ -469,21 +477,26 @@ function KitsInner() {
     if (!draft || !proposal) return;
     waitingRemote.current = false;
     const result = await session.save(opts?.publishedId ? { commercialProposalId: opts.publishedId } : undefined);
-    if (!result) return;
-    saveProposal({ ...proposal, id: result.quote.id });
+    if (!result) return result;
+    if (result.quote.quoteNumber) setQuoteNumber(result.quote.quoteNumber);
+    saveProposal({ ...proposal, id: result.quote.id, quoteNumber: result.quote.quoteNumber });
     if (!opts?.quiet || result.status !== "saved") {
       if (result.status === "saved" || result.status === "pending") setShowDoc(true);
       setFlash(saveMessage(result, "Cotización del kit guardada."));
       window.setTimeout(() => setFlash(""), result.status === "saved" ? 4000 : 9000);
     }
+    return result;
   }
 
   async function shareWithClient() {
     if (!proposal || !draft) return;
+    const saved = await saveQuote({ quiet: true });
+    const number = saved?.quote.quoteNumber || quoteNumber;
+    if (number) setQuoteNumber(number);
     const id = crypto.randomUUID();
     setPublishing(true);
     try {
-      const body = { ...proposal, id };
+      const body = { ...proposal, id, quoteNumber: number || undefined };
       const res = await fetch("/api/propuestas", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -518,13 +531,23 @@ function KitsInner() {
 
   return (
     <AppShell
-      title="Kits solares"
-      subtitle="Elija un kit, pídalo por voz o sume equipos, mano de obra, logística, viáticos y ganancia."
+      title={quoteNumber ? `Cotización ${quoteNumber}` : "Kits solares"}
+      subtitle={
+        quoteNumber
+          ? "Elija un kit, pídalo por voz o sume equipos, mano de obra, logística, viáticos y ganancia."
+          : "El número se asigna al guardar. Cada año vuelve a 001."
+      }
     >
       <QuoteSessionBanner
         session={session}
-        onCopy={() => setCommercialProposalId("")}
-        onSaved={(r) => setFlash(saveMessage(r, "Cotización del kit guardada."))}
+        onCopy={() => {
+          setCommercialProposalId("");
+          setQuoteNumber("");
+        }}
+        onSaved={(r) => {
+          if (r.quote.quoteNumber) setQuoteNumber(r.quote.quoteNumber);
+          setFlash(saveMessage(r, "Cotización del kit guardada."));
+        }}
       />
       {!ready ? <p className="text-sm text-[#4d5c55]">Cargando kits…</p> : null}
       <div className="grid gap-3 md:grid-cols-2">
@@ -978,7 +1001,7 @@ function KitsInner() {
                 {savedQuotes.slice(0, 8).map((quote) => (
                   <li key={quote.id}>
                     <a className="font-semibold text-[#0f3d2e] underline" href={quoteDeskPath(quote)}>
-                      {quote.name}
+                      {quoteRecentLabel(quote)}
                     </a>
                   </li>
                 ))}

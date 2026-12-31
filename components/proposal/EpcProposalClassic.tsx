@@ -188,6 +188,7 @@ export function EpcProposalClassic({
           </p>
           <h1 className="mt-3 text-3xl font-semibold text-white">{p.clientName}</h1>
           <p className="mt-1 text-sm text-[#8aa0c2]">
+            {p.quoteNumber ? `Cotización ${p.quoteNumber} · ` : ""}
             Fecha: {formatProposalDate(p.createdAt)} · Vigencia: {p.validUntilDays}{" "}
             días
           </p>

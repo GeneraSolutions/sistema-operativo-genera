@@ -293,6 +293,7 @@ export function summarizeServiceCommercialLines(
 
 export function buildServiceProposal(input: {
   id?: string;
+  quoteNumber?: string;
   issuedAt?: string;
   validUntilDays: number;
   clientName: string;
@@ -364,6 +365,7 @@ export function buildServiceProposal(input: {
 
   return {
     id: input.id ?? crypto.randomUUID(),
+    quoteNumber: input.quoteNumber?.trim() || undefined,
     kind: "servicios",
     serviceDescription: description || undefined,
     createdAt: (input.issuedAt || new Date().toLocaleDateString("en-CA")).slice(

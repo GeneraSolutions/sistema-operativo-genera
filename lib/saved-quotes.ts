@@ -94,6 +94,8 @@ export interface SavedQuote {
   executionDays: number;
   validUntilDays?: number;
   issuedAt?: string;
+  /** Consecutivo de la propuesta, por ejemplo 2026-001. No se reutiliza ni se cambia. */
+  quoteNumber?: string;
   siteImageDataUrl?: string;
   logoHeight?: number;
   advancePercent: number;
@@ -261,10 +263,12 @@ export function pickRicher(newer: SavedQuote, older: SavedQuote): SavedQuote {
     return {
       ...filled,
       taxConfig: filled.taxConfig ?? older.taxConfig,
+      quoteNumber: older.quoteNumber || filled.quoteNumber,
     };
   }
   return {
     ...filled,
+    quoteNumber: older.quoteNumber || filled.quoteNumber,
     quoteLines:
       newer.quoteLines?.length ? newer.quoteLines : older.quoteLines,
     qty: newer.quoteLines?.length

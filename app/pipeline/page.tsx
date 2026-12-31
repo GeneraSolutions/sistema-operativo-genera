@@ -43,6 +43,7 @@ import { emptyObra, upsertObra } from "@/lib/obra";
 import { daysUntil } from "@/lib/om";
 import { takeNewFlag } from "@/lib/os-command";
 import { loadSavedQuotes, pinActiveQuote } from "@/lib/saved-quotes";
+import { quoteRecentLabel, quotesWithDisplayNumbers } from "@/lib/quote-number";
 import { syncQuotes } from "@/lib/quote-sync";
 import {
   OPEN_QUOTE_KEY,
@@ -110,8 +111,8 @@ export default function PipelinePage() {
   const [overStage, setOverStage] = useState<LeadStage | null>(null);
 
   useEffect(() => {
-    setQuotes(loadSavedQuotes());
-    void syncQuotes().then((list) => list && setQuotes(list));
+    setQuotes(quotesWithDisplayNumbers(loadSavedQuotes()));
+    void syncQuotes().then((list) => list && setQuotes(quotesWithDisplayNumbers(list)));
     setVisits(loadSavedVisits());
     const local = loadLeads();
     setLeads(local);
@@ -660,7 +661,7 @@ export default function PipelinePage() {
                 <option value="">Ninguna aún</option>
                 {quotes.map((q) => (
                   <option key={q.id} value={q.id}>
-                    {q.name} · {q.clientName}
+                    {quoteRecentLabel(q)} · {q.clientName}
                   </option>
                 ))}
               </select>
