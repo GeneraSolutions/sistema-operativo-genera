@@ -6,6 +6,7 @@ import {
 } from "@/lib/colombia-tax";
 import { saleFromCost } from "@/lib/eng-labor-addons";
 import { buildPaymentSchedule } from "@/lib/payment-schedule";
+import { cleanContractEdits, type ContractEdits } from "@/lib/contract-edits";
 import { cleanParticularTerms } from "@/lib/particular-terms";
 import { IVA_RATE } from "@/lib/pricing";
 import { lineFromItem, type QuoteLineInput } from "@/lib/quote-engine";
@@ -312,6 +313,7 @@ export function buildServiceProposal(input: {
   serviceDescription?: string;
   warranties?: SystemWarranties;
   particularTerms?: ParticularTerm[];
+  contractEdits?: ContractEdits;
   executionDays?: number;
 }): EpcProposal {
   const { totals } = input;
@@ -438,6 +440,7 @@ export function buildServiceProposal(input: {
     },
     warranties,
     particularTerms: cleanParticularTerms(input.particularTerms ?? []),
+    contractEdits: cleanContractEdits(input.contractEdits),
     datasheets: [],
   };
 }

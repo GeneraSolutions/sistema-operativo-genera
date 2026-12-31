@@ -1,4 +1,5 @@
 import type { ClientIdType } from "@/lib/client-party";
+import type { ContractEdits } from "@/lib/contract-edits";
 import type { SystemWarranties } from "@/lib/warranties";
 
 export interface MonthlyEnergyPoint {
@@ -178,6 +179,8 @@ export interface EpcProposal {
   warranties: SystemWarranties;
   /** Cláusulas de este cliente. Vacío: el contrato no lleva ese artículo. */
   particularTerms?: ParticularTerm[];
+  /** Ajustes de este contrato: texto reescrito, agregados y partes quitadas. */
+  contractEdits?: ContractEdits;
   notes?: string;
   datasheets: EquipmentDatasheet[];
 }

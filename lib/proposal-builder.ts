@@ -18,6 +18,7 @@ import {
   ColombiaSolarFinancials,
   type SolarProjectInput,
 } from "@/types/financials";
+import { cleanContractEdits, type ContractEdits } from "@/lib/contract-edits";
 import { cleanParticularTerms } from "@/lib/particular-terms";
 import type {
   CommercialLine,
@@ -76,6 +77,7 @@ export interface BuildProposalInput {
   applyLey1715: boolean;
   warranties?: SystemWarranties;
   particularTerms?: ParticularTerm[];
+  contractEdits?: ContractEdits;
   bonusIds?: string[];
 }
 
@@ -262,6 +264,7 @@ export function buildEpcProposal(input: BuildProposalInput): EpcProposal {
           : DEFAULT_MAINTENANCE_TEXT,
     },
     particularTerms: cleanParticularTerms(input.particularTerms),
+    contractEdits: cleanContractEdits(input.contractEdits),
     datasheets: buildDatasheets(selection, [...equipment.inverters, ...equipment.batteries]),
   };
 }

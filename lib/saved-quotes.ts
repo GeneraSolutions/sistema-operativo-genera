@@ -11,6 +11,7 @@ import type {
   QuoteLineInput,
   QuoteQuantities,
 } from "@/lib/quote-engine";
+import type { ContractEdits } from "@/lib/contract-edits";
 import type { SystemWarranties } from "@/lib/warranties";
 import type {
   ParticularTerm,
@@ -126,6 +127,7 @@ export interface SavedQuote {
   toggles: ProposalToggles;
   warranties?: SystemWarranties;
   particularTerms?: ParticularTerm[];
+  contractEdits?: ContractEdits;
   bonusIds?: string[];
   /** Último enlace generado. Cada generación queda fija; guardar no lo reescribe. */
   commercialProposalId?: string;
@@ -274,6 +276,7 @@ export function pickRicher(newer: SavedQuote, older: SavedQuote): SavedQuote {
     engAddons: newer.engAddons?.length ? newer.engAddons : older.engAddons,
     warranties: newer.warranties?.items?.length ? newer.warranties : older.warranties,
     particularTerms: newer.particularTerms ?? older.particularTerms,
+    contractEdits: newer.contractEdits ?? older.contractEdits,
     kitLoads: newer.kitLoads?.length ? newer.kitLoads : older.kitLoads,
     bonusIds: newer.bonusIds ?? older.bonusIds,
     taxConfig: newer.taxConfig ?? older.taxConfig,

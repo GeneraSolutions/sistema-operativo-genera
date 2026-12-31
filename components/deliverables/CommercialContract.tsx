@@ -1,8 +1,16 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { DeliverableShell, DocH2 } from "@/components/deliverables/DeliverableShell";
+import { useState, type ReactNode } from "react";
+import {
+  Article,
+  Clause,
+  ContractEditingProvider,
+  Item,
+  ItemList,
+} from "@/components/deliverables/ContractEditing";
+import { DeliverableShell } from "@/components/deliverables/DeliverableShell";
 import { GENERA_LEGAL } from "@/lib/company-legal";
+import { contractEditCount, type ContractEdits } from "@/lib/contract-edits";
 import { cleanParticularTerms } from "@/lib/particular-terms";
 import { formatClientDocument } from "@/lib/client-party";
 import {
@@ -27,13 +35,30 @@ function todayLabel() {
   });
 }
 
+const P = "mt-2 text-sm leading-7 text-[#4d5c55]";
+
 export function CommercialContract({
   proposal: p,
   tools,
+  onEdits,
+  edits: editsProp,
+  editing: editingProp,
+  saveState,
 }: {
   proposal: EpcProposal;
   tools?: ReactNode;
+  /** Si viene, el equipo puede revisar y ajustar el contrato. */
+  onEdits?: (next: ContractEdits) => void;
+  edits?: ContractEdits;
+  /** Si el padre lo manda, controla si se está editando. */
+  editing?: boolean;
+  saveState?: string;
 }) {
+  const [editingLocal, setEditingLocal] = useState(false);
+  const edits = editsProp ?? p.contractEdits ?? {};
+  const review = Boolean(onEdits);
+  const editing = review && (editingProp ?? editingLocal);
+  const changes = contractEditCount(edits);
   const equipos = p.kind === "equipos";
   const servicios = p.kind === "servicios" || p.kind === "kits";
   const idDoc = formatClientDocument(
@@ -57,43 +82,94 @@ export function CommercialContract({
   const idLabel = idDoc
     ? `identificado con ${idDoc}`
     : "identificado según la cotización anexa";
+  const reviewBar = review && editingProp == null ? (
+    <section className="rounded-2xl border border-[#d4b46a]/50 bg-white p-4 print:hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-semibold tracking-[0.16em] text-[#8a6b2a] uppercase">
+            Revisión del contrato
+          </p>
+          <p className="mt-1 text-xs leading-5 text-[#6d7c74]">
+            {editing
+              ? "Edite, quite o agregue párrafos e ítems en cada artículo. Los cambios se guardan solos en esta cotización."
+              : "Así lo verá el cliente. Active la edición para ajustar artículos, quitar partes o agregar condiciones de este cliente."}
+            {changes ? ` ${changes} ajuste${changes === 1 ? "" : "s"} en este contrato.` : ""}
+          </p>
+        </div>
+        {editingProp == null ? (
+          <button
+            type="button"
+            className={`rounded-xl px-3 py-2 text-sm font-medium ${
+              editing ? "bg-[#0f2a1f] text-white" : "border border-[#d4b46a] bg-[#fff8e8] text-[#8a6b2a]"
+            }`}
+            onClick={() => setEditingLocal((v) => !v)}
+          >
+            {editing ? "Terminar edición" : "Editar contrato"}
+          </button>
+        ) : null}
+      </div>
+      {editing ? (
+        <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[#6d7c74]">
+          <span>{saveState || ""}</span>
+          {changes ? (
+            <button
+              type="button"
+              className="font-semibold text-[#9b2c2c] underline"
+              onClick={() => {
+                if (confirm("¿Quitar todos los ajustes y volver al contrato estándar?")) onEdits?.({});
+              }}
+            >
+              Volver al contrato estándar
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  ) : null;
 
   return (
+    <ContractEditingProvider
+      value={{ edits, editing: review && editing, update: (next) => onEdits?.(next) }}
+    >
     <DeliverableShell
       proposal={p}
       accent="official"
-      tools={tools}
+      tools={
+        <>
+          {reviewBar}
+          {tools}
+        </>
+      }
       kicker="Documento contractual · Genera Solutions SAS"
       title={title}
       subtitle={`Elaborado a partir de la cotización ${p.id.slice(0, 8).toUpperCase()} del ${p.createdAt}. Las partes lo revisan para decidir el cierre. No sustituye la firma manuscrita o electrónica de ambas partes.`}
     >
-      <p className="text-sm leading-7 text-[#4d5c55]">
+      <Clause k="intro" className="text-sm leading-7 text-[#4d5c55]">
         En {p.clientCity || GENERA_LEGAL.city}, a {todayLabel()}, se celebra el
         presente contrato entre:
-      </p>
+      </Clause>
 
       <section className="rounded-2xl border border-[#eee8dc] bg-[#fbfaf6] p-4 text-sm leading-7">
-        <p>
+        <Clause k="partes.proveedor" className="">
           <strong>EL PROVEEDOR:</strong> {GENERA_LEGAL.name}, persona jurídica
           identificada con NIT {GENERA_LEGAL.nit}, con domicilio en{" "}
           {GENERA_LEGAL.address}, correo {GENERA_LEGAL.email}, teléfono{" "}
           {GENERA_LEGAL.phone}. En adelante, «Genera Solutions SAS» o «el
           Proveedor».
-        </p>
-        <p className="mt-3">
+        </Clause>
+        <Clause k="partes.cliente" className="mt-3">
           <strong>EL CLIENTE:</strong> {p.clientName}, {idLabel}
           {p.clientAddress ? `, con dirección en ${p.clientAddress}` : ""}
           {p.clientCity ? `, ${p.clientCity}` : ""}
           {p.clientEmail ? `. Correo: ${p.clientEmail}` : ""}
           {p.clientPhone ? `. Teléfono: ${p.clientPhone}` : ""}. En adelante, «el
           Cliente».
-        </p>
+        </Clause>
       </section>
 
-      <section>
-        <DocH2>Artículo 1. Objeto</DocH2>
+      <Article k="art.objeto" title="Artículo 1. Objeto">
         {equipos ? (
-          <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+          <Clause k="objeto.equipos" className={P}>
             Genera Solutions SAS se obliga a vender y entregar al Cliente los
             equipos descritos en la cotización anexa, en las cantidades y
             especificaciones allí indicadas. Este contrato{" "}
@@ -101,9 +177,9 @@ export function CommercialContract({
             visita técnica, obra civil, trámites RETIE, UPME ni conexión ante el
             operador de red, salvo que se pacte por escrito en un documento
             posterior.
-          </p>
+          </Clause>
         ) : (
-          <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+          <Clause k="objeto.planta" className={P}>
             El Cliente adquiere de Genera Solutions SAS el suministro,
             instalación y puesta en marcha de un sistema solar fotovoltaico de{" "}
             {num.format(p.systemKwp)} kWp, según la cotización anexa:{" "}
@@ -114,19 +190,18 @@ export function CommercialContract({
             {p.includeBattery ? `; almacenamiento ${p.batteryLabel}` : ""}.
             Montaje: {p.mountLabel}. El alcance técnico es el de las categorías
             comerciales de esa oferta.
-          </p>
+          </Clause>
         )}
-      </section>
+      </Article>
 
-      <section>
-        <DocH2>Artículo 2. Anexo — la cotización</DocH2>
-        <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+      <Article k="art.anexo" title="Artículo 2. Anexo — la cotización">
+        <Clause k="anexo.texto" className={P}>
           La cotización comercial identificada con el código{" "}
           <strong>{p.id}</strong>, vigencia {p.validUntilDays} días, forma parte
           integral de este contrato. En caso de contradicción entre este texto y
           la cotización sobre precio, cantidades o equipos, prevalece la
           cotización publicada. En lo demás, prevalece este contrato.
-        </p>
+        </Clause>
         <div className="mt-3 overflow-hidden rounded-xl border border-[#eee8dc]">
           <table className="w-full text-left text-sm">
             <thead className="bg-[#f7f4ee] text-xs uppercase tracking-wide text-[#6d7c74]">
@@ -137,24 +212,89 @@ export function CommercialContract({
             </thead>
             <tbody>
               {p.commercialLines.map((line) => (
-                <tr key={line.index} className="border-t border-[#eee8dc]">
-                  <td className="px-3 py-2">
-                    <p className="font-medium">{line.title}</p>
-                    {line.description ? (
-                      <p className="text-xs text-[#6d7c74]">{line.description}</p>
-                    ) : null}
-                  </td>
-                  <td className="px-3 py-2 text-right">{line.qty}</td>
-                </tr>
+                <ContractLine
+                  key={line.index}
+                  k={`anexo.linea.${line.index}`}
+                  title={line.title}
+                  description={line.description}
+                  qty={line.qty}
+                  editing={review && editing}
+                  edits={edits}
+                  onEdits={onEdits}
+                />
               ))}
+              {(edits.added?.["anexo.lineas"] ?? []).map((row, i) =>
+                review && editing ? (
+                  <tr key={`add-${i}`} className="border-t border-[#eee8dc] print:hidden">
+                    <td className="px-3 py-2" colSpan={2}>
+                      <div className="flex items-start gap-2">
+                        <textarea
+                          className="w-full rounded-xl border border-[#d4b46a]/70 bg-[#fffdf7] px-3 py-2 text-sm"
+                          rows={2}
+                          value={row}
+                          placeholder="Ítem adicional, por ejemplo: Trámite ante la copropiedad"
+                          onChange={(e) =>
+                            onEdits?.({
+                              ...edits,
+                              added: {
+                                ...(edits.added ?? {}),
+                                "anexo.lineas": (edits.added?.["anexo.lineas"] ?? []).map((r, j) =>
+                                  j === i ? e.target.value : r
+                                ),
+                              },
+                            })
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="mt-1 text-xs font-semibold text-[#9b2c2c]"
+                          onClick={() =>
+                            onEdits?.({
+                              ...edits,
+                              added: {
+                                ...(edits.added ?? {}),
+                                "anexo.lineas": (edits.added?.["anexo.lineas"] ?? []).filter((_, j) => j !== i),
+                              },
+                            })
+                          }
+                        >
+                          Quitar
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ) : row.trim() ? (
+                  <tr key={`add-${i}`} className="border-t border-[#eee8dc]">
+                    <td className="px-3 py-2" colSpan={2}>
+                      <p className="whitespace-pre-wrap font-medium">{row.trim()}</p>
+                    </td>
+                  </tr>
+                ) : null
+              )}
             </tbody>
           </table>
         </div>
-      </section>
+        {review && editing ? (
+          <button
+            type="button"
+            className="mt-2 rounded-lg border border-[#d8d2c4] bg-white px-2 py-1 text-[11px] font-semibold text-[#4d5c55] print:hidden"
+            onClick={() =>
+              onEdits?.({
+                ...edits,
+                added: {
+                  ...(edits.added ?? {}),
+                  "anexo.lineas": [...(edits.added?.["anexo.lineas"] ?? []), ""],
+                },
+              })
+            }
+          >
+            + Agregar ítem a la tabla
+          </button>
+        ) : null}
+      </Article>
 
-      <section>
-        <DocH2>Artículo 3. Precio e impuestos</DocH2>
-        <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+      <Article k="art.precio" title="Artículo 3. Precio e impuestos">
+        <Clause k="precio.texto" className={P}>
           El valor del contrato es <strong>{cop.format(p.totalCOP)}</strong>{" "}
           {p.ivaCOP > 0
             ? `(subtotal ${cop.format(p.subtotalCOP)} + IVA ${cop.format(p.ivaCOP)})`
@@ -166,24 +306,23 @@ export function CommercialContract({
           TRM, aranceles o fletes posteriores a la vigencia de la cotización
           podrán ajustarse de común acuerdo si afectan equipos importados aún no
           despachados.
-        </p>
-      </section>
+        </Clause>
+      </Article>
 
-      <section>
-        <DocH2>Artículo 4. Forma de pago y propiedad</DocH2>
-        <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+      <Article k="art.pago" title="Artículo 4. Forma de pago y propiedad">
+        <Clause k="pago.modalidad" className={P}>
           Modalidad: <strong>{p.payment.modality}</strong>. {p.payment.summary}.
-        </p>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[#4d5c55]">
+        </Clause>
+        <ItemList k="pago.cuotas" className="mt-2 list-disc space-y-1 pl-5 text-sm text-[#4d5c55]">
           {p.payment.installments.map((row) => (
-            <li key={row.key}>
+            <Item key={row.key} k={`pago.cuota.${row.key}`}>
               {row.label}
               {row.percent != null ? ` (${row.percent}%)` : ""}:{" "}
               {cop.format(row.amountCOP)} — {row.hint}
-            </li>
+            </Item>
           ))}
-        </ul>
-        <p className="mt-3 text-sm leading-7 text-[#4d5c55]">
+        </ItemList>
+        <Clause k="pago.condiciones" className="mt-3 text-sm leading-7 text-[#4d5c55]">
           El pago se hace contra factura de Genera Solutions SAS, en pesos
           colombianos, por transferencia o el medio que conste en la factura.
           Los equipos permanecen de propiedad de Genera Solutions SAS hasta el
@@ -193,15 +332,15 @@ export function CommercialContract({
           acciones legales, sin que ello constituya incumplimiento del
           Proveedor, y sin perjuicio de intereses de mora a la tasa máxima
           legal.
-        </p>
-      </section>
+        </Clause>
+      </Article>
 
-      <section>
-        <DocH2>
-          {equipos ? "Artículo 5. Entrega" : "Artículo 5. Plazo de ejecución"}
-        </DocH2>
+      <Article
+        k="art.plazo"
+        title={equipos ? "Artículo 5. Entrega" : "Artículo 5. Plazo de ejecución"}
+      >
         {equipos ? (
-          <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+          <Clause k="plazo.equipos" className={P}>
             El plazo de despacho de referencia es de {p.executionDays} días
             hábiles tras el pago que habilite el pedido, sujeto a stock y a
             tiempos de importación informados. El riesgo de la cosa se
@@ -209,9 +348,9 @@ export function CommercialContract({
             convenido. El Cliente verifica cantidades y estado aparente al
             recibir; reclamos por faltantes o daños de transporte se comunican
             por escrito dentro de las setenta y dos (72) horas siguientes.
-          </p>
+          </Clause>
         ) : (
-          <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+          <Clause k="plazo.planta" className={P}>
             El plazo de suministro e instalación es de {p.executionDays} días
             hábiles desde el anticipo y desde que el Cliente haya habilitado
             acceso, punto de conexión y condiciones de cubierta o predio. Ese
@@ -222,157 +361,159 @@ export function CommercialContract({
             en paralelo, sin que el retraso de autoridad desplace a
             incumplimiento. Retrasos imputables al Cliente, a autoridad o a
             fuerza mayor desplazan el cronograma en igual medida.
-          </p>
+          </Clause>
         )}
-      </section>
+      </Article>
 
       {!equipos ? (
-        <section>
-          <DocH2>Artículo 6. Etapas del proyecto</DocH2>
-          <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm leading-6 text-[#4d5c55]">
-            <li>
+        <Article k="art.etapas" title="Artículo 6. Etapas del proyecto">
+          <ItemList
+            k="etapas"
+            as="ol"
+            className="mt-2 list-decimal space-y-1 pl-5 text-sm leading-6 text-[#4d5c55]"
+          >
+            <Item k="etapa.1">
               Verificación de sitio (visita o información que el Cliente
               suministre, si se omite la visita).
-            </li>
-            <li>
+            </Item>
+            <Item k="etapa.2">
               Dimensionamiento y propuesta técnica de ubicación de módulos y
               equipos, para aprobación del Cliente.
-            </li>
-            <li>
+            </Item>
+            <Item k="etapa.3">
               Instalación: estructura, módulos y demás componentes del alcance.
-            </li>
-            <li>Encendido, configuración y puesta en marcha.</li>
-            <li>
+            </Item>
+            <Item k="etapa.4">Encendido, configuración y puesta en marcha.</Item>
+            <Item k="etapa.5">
               Interconexión según el alcance cotizado y, si aplica, acompañamiento
               ante el operador de red.
-            </li>
-            <li>
+            </Item>
+            <Item k="etapa.6">
               Monitoreo remoto: al Cliente se le crea un usuario visualizador en
               la app o plataforma. Genera Solutions SAS conserva el usuario
               administrativo para ajustes técnicos a distancia. No se entrega
               perfil administrativo al Cliente, para no comprometer garantías ni
               la configuración de fábrica.
-            </li>
-          </ol>
-        </section>
+            </Item>
+          </ItemList>
+        </Article>
       ) : null}
 
-      <section>
-        <DocH2>
-          {equipos ? "Artículo 6. Obligaciones de las partes" : "Artículo 7. Obligaciones de las partes"}
-        </DocH2>
+      <Article
+        k="art.obligaciones"
+        title={equipos ? "Artículo 6. Obligaciones de las partes" : "Artículo 7. Obligaciones de las partes"}
+      >
         <p className="mt-2 text-sm font-semibold text-[#12241c]">
           Genera Solutions SAS se obliga a:
         </p>
-        <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-[#4d5c55]">
+        <ItemList k="obliga.proveedor" className="mt-1 list-disc space-y-1 pl-5 text-sm text-[#4d5c55]">
           {equipos ? (
             <>
-              <li>Entregar los equipos cotizados, nuevos y de procedencia lícita.</li>
-              <li>Facturar conforme a la ley colombiana y al RUT del Cliente.</li>
-              <li>Trasladar las garantías de fábrica según el artículo de garantías.</li>
+              <Item k="obliga.prov.eq.1">Entregar los equipos cotizados, nuevos y de procedencia lícita.</Item>
+              <Item k="obliga.prov.eq.2">Facturar conforme a la ley colombiana y al RUT del Cliente.</Item>
+              <Item k="obliga.prov.eq.3">Trasladar las garantías de fábrica según el artículo de garantías.</Item>
             </>
           ) : (
             <>
-              <li>Ejecutar el alcance de la cotización con personal idóneo.</li>
-              <li>
+              <Item k="obliga.prov.1">Ejecutar el alcance de la cotización con personal idóneo.</Item>
+              <Item k="obliga.prov.2">
                 Cumplir NTC 2050, RETIE y normas aplicables al montaje cotizado.
-              </li>
-              <li>
+              </Item>
+              <Item k="obliga.prov.3">
                 Entregar cotización, propuesta de ubicación, fichas y garantías
                 de equipos al finalizar, certificado según el momento pactado, y
                 capacitación básica de encendido, apagado, monitoreo y parada de
                 emergencia (manual de secuencia).
-              </li>
-              <li>
+              </Item>
+              <Item k="obliga.prov.4">
                 Entregar reporte fotográfico del proceso de instalación.
-              </li>
-              <li>
+              </Item>
+              <Item k="obliga.prov.5">
                 Responder frente al Cliente por el trabajo propio y por el
                 subcontratado. Podrá subcontratar total o parcialmente. El
                 personal de Genera Solutions SAS o de sus subcontratistas no
                 tiene relación laboral con el Cliente.
-              </li>
+              </Item>
             </>
           )}
-        </ul>
+        </ItemList>
         <p className="mt-3 text-sm font-semibold text-[#12241c]">
           El Cliente se obliga a:
         </p>
-        <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-[#4d5c55]">
-          <li>Pagar en los plazos del artículo 4.</li>
-          <li>
+        <ItemList k="obliga.cliente" className="mt-1 list-disc space-y-1 pl-5 text-sm text-[#4d5c55]">
+          <Item k="obliga.cli.1">Pagar en los plazos del artículo 4.</Item>
+          <Item k="obliga.cli.2">
             Suministrar información veraz (incluido RUT) para facturación y
             retenciones.
-          </li>
+          </Item>
           {equipos ? (
-            <li>
+            <Item k="obliga.cli.eq.3">
               Recibir los equipos y disponer de sitio seguro. La instalación, si
               la requiere, es un contrato distinto.
-            </li>
+            </Item>
           ) : (
             <>
-              <li>
+              <Item k="obliga.cli.3">
                 Facilitar acceso al predio, energía de obra, factura de energía
                 si se requiere para el dimensionamiento, y condiciones de
                 cubierta o estructura aptas. Planos y unifilares son opcionales.
-              </li>
-              <li>
+              </Item>
+              <Item k="obliga.cli.4">
                 Declarar que el inmueble cumple condiciones estructurales,
                 eléctricas y de seguridad. Daños o retrasos por deficiencias
                 preexistentes no son a cargo de Genera Solutions SAS.
-              </li>
-              <li>
+              </Item>
+              <Item k="obliga.cli.5">
                 Tramitar o colaborar en permisos de copropiedad, operador de
                 red, UPME u otros que no estén expresamente incluidos en la
                 cotización.
-              </li>
-              <li>
+              </Item>
+              <Item k="obliga.cli.6">
                 Informar cambios de alcance que afecten costo o plazo, antes de
                 ejecutarlos.
-              </li>
+              </Item>
             </>
           )}
-        </ul>
-      </section>
+        </ItemList>
+      </Article>
 
       {!equipos ? (
-        <section>
-          <DocH2>Artículo 8. Modificaciones al proyecto</DocH2>
-          <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+        <Article k="art.modificaciones" title="Artículo 8. Modificaciones al proyecto">
+          <Clause k="modificaciones.texto" className={P}>
             Antes de instalar, el Cliente valida la propuesta técnica final de
             distribución de módulos, estructura y equipos. Cualquier cambio
             posterior se notifica por escrito o correo. Si incrementa costos o
             plazos, se cotiza como adicional y se firma un convenio
             modificatorio antes de continuar. Si disminuye costos, la diferencia
             se descuenta del saldo pendiente.
-          </p>
-        </section>
+          </Clause>
+        </Article>
       ) : null}
 
-      <section>
-        <DocH2>
-          {equipos ? "Artículo 7. Garantías" : "Artículo 9. Garantías"}
-        </DocH2>
+      <Article
+        k="art.garantias"
+        title={equipos ? "Artículo 7. Garantías" : "Artículo 9. Garantías"}
+      >
         {warranties.length ? (
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[#4d5c55]">
+          <ItemList k="garantias" className="mt-2 list-disc space-y-1 pl-5 text-sm text-[#4d5c55]">
             {warranties.map((item) => (
-              <li key={item.id}>
+              <Item key={item.id} k={`garantia.${item.id}`}>
                 {item.label}: {yearsLabel(item.years)}
                 {item.detail.trim() ? ` · ${item.detail.trim()}` : ""}
-              </li>
+              </Item>
             ))}
-          </ul>
+          </ItemList>
         ) : (
-          <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+          <Clause k="garantias.fabrica" className={P}>
             Garantías de fábrica de los equipos listados, según el fabricante.
-          </p>
+          </Clause>
         )}
         {p.warranties?.notes ? (
-          <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+          <Clause k="garantias.notas" className={P}>
             {p.warranties.notes}
-          </p>
+          </Clause>
         ) : null}
-        <p className="mt-3 text-sm leading-7 text-[#4d5c55]">
+        <Clause k="garantias.condiciones" className="mt-3 text-sm leading-7 text-[#4d5c55]">
           El detalle de cada equipo está en las fichas técnicas que se
           entregan con el sistema o al liberar fichas. Las garantías de producto
           las cubre el fabricante. El Cliente las hace valer únicamente a través
@@ -380,16 +521,18 @@ export function CommercialContract({
           periodo indicado, siempre que el contrato esté pagado y no se hayan
           alterado, sobrecargado o instalado indebidamente los equipos. No hay
           garantías adicionales a las de las fichas y a las de este contrato.
-        </p>
-      </section>
+        </Clause>
+      </Article>
 
-      <section>
-        <DocH2>
-          {equipos
+      <Article
+        k="art.generacion"
+        title={
+          equipos
             ? "Artículo 8. Exclusión de garantías de resultado"
-            : "Artículo 10. Generación, ahorros y exclusión de resultado"}
-        </DocH2>
-        <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+            : "Artículo 10. Generación, ahorros y exclusión de resultado"
+        }
+      >
+        <Clause k="generacion.texto" className={P}>
           Genera Solutions SAS no garantiza operación ininterrumpida ni libre de
           errores. La producción estimada tiene un margen de variación de más o
           menos veinte por ciento (±20 %) según clima, suciedad, sombras,
@@ -402,13 +545,12 @@ export function CommercialContract({
           hábitos de consumo. Quedan excluidos daños por uso contrario a
           fichas y manuales, intervención de terceros, humedad, descargas
           atmosféricas, vandalismo y uso distinto al previsto.
-        </p>
-      </section>
+        </Clause>
+      </Article>
 
       {!equipos ? (
-        <section>
-          <DocH2>Artículo 11. Exclusiones de obra civil y eléctrica</DocH2>
-          <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+        <Article k="art.exclusiones" title="Artículo 11. Exclusiones de obra civil y eléctrica">
+          <Clause k="exclusiones.texto" className={P}>
             Salvo pacto escrito, quedan fuera del alcance: reforzamientos
             estructurales; adecuaciones civiles o remodelaciones; modificaciones
             internas de la red del inmueble; cambio de cubierta,
@@ -416,22 +558,20 @@ export function CommercialContract({
             ocultas, cielos rasos, muros, zanjas o excavaciones; y adecuaciones
             para normas no informadas por el Cliente. Cualquier adicional se
             cotiza y contrata aparte.
-          </p>
-          <p className="mt-3 text-sm leading-7 text-[#4d5c55]">
+          </Clause>
+          <Clause k="exclusiones.retie" className="mt-3 text-sm leading-7 text-[#4d5c55]">
             Si se detectan condiciones que impidan cumplir RETIE, NTC u otras
             normas, Genera Solutions SAS puede suspender hasta que el Cliente
             las subsane, sin que ello sea incumplimiento del Proveedor.
-          </p>
-        </section>
+          </Clause>
+        </Article>
       ) : null}
 
-      <section>
-        <DocH2>
-          {equipos
-            ? "Artículo 9. Limitación de responsabilidad"
-            : "Artículo 12. Limitación de responsabilidad"}
-        </DocH2>
-        <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+      <Article
+        k="art.responsabilidad"
+        title={equipos ? "Artículo 9. Limitación de responsabilidad" : "Artículo 12. Limitación de responsabilidad"}
+      >
+        <Clause k="responsabilidad.texto" className={P}>
           La responsabilidad total de Genera Solutions SAS por este contrato,
           incluida culpa leve, se limita al valor efectivamente pagado por el
           Cliente. No hay lugar a lucro cesante, daño emergente indirecto,
@@ -446,14 +586,14 @@ export function CommercialContract({
           Tras la puesta en marcha, el Cliente mantiene indemne a Genera
           Solutions SAS frente a reclamaciones de terceros por la operación del
           sistema.
-        </p>
-      </section>
+        </Clause>
+      </Article>
 
-      <section>
-        <DocH2>
-          {equipos ? "Artículo 10. Fuerza mayor" : "Artículo 13. Fuerza mayor"}
-        </DocH2>
-        <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+      <Article
+        k="art.fuerza"
+        title={equipos ? "Artículo 10. Fuerza mayor" : "Artículo 13. Fuerza mayor"}
+      >
+        <Clause k="fuerza.texto" className={P}>
           Guerra, pandemia, desastres naturales, lluvias extremas, granizo,
           tormentas, deslizamientos, incendios, actos de autoridad, bloqueos,
           paros, fallas de la red pública, retrasos de importación, escasez de
@@ -461,14 +601,14 @@ export function CommercialContract({
           restricciones gubernamentales, suspenden plazos mientras dure el
           evento, sin penalidad ni indemnización. La parte afectada informa a
           la otra tan pronto le sea posible.
-        </p>
-      </section>
+        </Clause>
+      </Article>
 
-      <section>
-        <DocH2>
-          {equipos ? "Artículo 11. Terminación" : "Artículo 14. Terminación"}
-        </DocH2>
-        <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+      <Article
+        k="art.terminacion"
+        title={equipos ? "Artículo 11. Terminación" : "Artículo 14. Terminación"}
+      >
+        <Clause k="terminacion.texto" className={P}>
           El Cliente puede desistir sin costo antes de pagar el anticipo.
           Cualquiera puede terminar por incumplimiento grave no subsanado en
           diez (10) días hábiles desde el requerimiento escrito. Si el Cliente
@@ -481,27 +621,28 @@ export function CommercialContract({
           hay, se reembolsa en treinta (30) días. La terminación no extingue
           cláusulas de precio, garantías, limitación de responsabilidad ni
           confidencialidad.
-        </p>
-      </section>
+        </Clause>
+      </Article>
 
       {!equipos ? (
-        <section>
-          <DocH2>Artículo 15. Aceptación de la instalación</DocH2>
-          <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+        <Article k="art.aceptacion" title="Artículo 15. Aceptación de la instalación">
+          <Clause k="aceptacion.texto" className={P}>
             Se entiende aceptada la instalación y la puesta en marcha cuando el
             sistema entra en operación y el Cliente no presenta observaciones
             escritas dentro de los cinco (5) días hábiles siguientes.
-          </p>
-        </section>
+          </Clause>
+        </Article>
       ) : null}
 
-      <section>
-        <DocH2>
-          {equipos
+      <Article
+        k="art.datos"
+        title={
+          equipos
             ? "Artículo 12. Datos personales, confidencialidad y cesión"
-            : "Artículo 16. Datos personales, confidencialidad y cesión"}
-        </DocH2>
-        <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+            : "Artículo 16. Datos personales, confidencialidad y cesión"
+        }
+      >
+        <Clause k="datos.texto" className={P}>
           Los datos del Cliente (incluido el RUT) se usan para cotizar, facturar
           y ejecutar este contrato, conforme a la Ley 1581 de 2012. El Cliente
           autoriza ese tratamiento y puede ejercer sus derechos por escrito a{" "}
@@ -509,14 +650,14 @@ export function CommercialContract({
           información técnica, comercial o financiera de la otra, salvo
           obligación legal. El Cliente no cede este contrato sin consentimiento
           escrito de Genera Solutions SAS.
-        </p>
-      </section>
+        </Clause>
+      </Article>
 
-      <section>
-        <DocH2>
-          {equipos ? "Artículo 13. Ley y controversias" : "Artículo 17. Ley y controversias"}
-        </DocH2>
-        <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+      <Article
+        k="art.ley"
+        title={equipos ? "Artículo 13. Ley y controversias" : "Artículo 17. Ley y controversias"}
+      >
+        <Clause k="ley.texto" className={P}>
           Se rige por la ley colombiana. Las partes declaran celebrarlo de
           buena fe, sin vicios del consentimiento. Intentan arreglo directo en
           quince (15) días hábiles. De persistir, se someten a los jueces de la
@@ -524,40 +665,39 @@ export function CommercialContract({
           Genera Solutions SAS, en Bogotá. Este contrato y la cotización anexa
           son el acuerdo completo y sustituyen tratativas previas sobre el
           mismo objeto.
-        </p>
-      </section>
+        </Clause>
+      </Article>
 
-      <section>
-        <DocH2>
-          {equipos ? "Artículo 14. Notificaciones" : "Artículo 18. Notificaciones"}
-        </DocH2>
-        <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+      <Article
+        k="art.notificaciones"
+        title={equipos ? "Artículo 14. Notificaciones" : "Artículo 18. Notificaciones"}
+      >
+        <Clause k="notificaciones.cliente" className={P}>
           <strong>El Cliente:</strong> {p.clientName}
           {p.clientAddress ? ` · ${p.clientAddress}` : ""}
           {p.clientCity ? ` · ${p.clientCity}` : ""}
           {p.clientPhone ? ` · ${p.clientPhone}` : ""}
           {p.clientEmail ? ` · ${p.clientEmail}` : ""}.
-        </p>
-        <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+        </Clause>
+        <Clause k="notificaciones.proveedor" className={P}>
           <strong>Genera Solutions SAS:</strong> {GENERA_LEGAL.contactName},{" "}
           {GENERA_LEGAL.contactRole} · {GENERA_LEGAL.address} ·{" "}
           {GENERA_LEGAL.phone} · {GENERA_LEGAL.email}.
-        </p>
-        <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+        </Clause>
+        <Clause k="notificaciones.cierre" className={P}>
           Cada parte actualiza estos datos si cambian. La aceptación puede
           constar por firma manuscrita, firma electrónica o correo inequívoco
           desde {p.clientEmail || "la dirección registrada en la cotización"}.
-        </p>
-      </section>
+        </Clause>
+      </Article>
 
       {particularTerms.length ? (
-        <section>
-          <DocH2>Artículo {particularNo}. Condiciones particulares</DocH2>
-          <p className="mt-2 text-sm leading-7 text-[#4d5c55]">
+        <Article k="art.particulares" title={`Artículo ${particularNo}. Condiciones particulares`}>
+          <Clause k="particulares.intro" className={P}>
             Las condiciones de este artículo prevalecen sobre los artículos
             anteriores únicamente en lo que las contradigan. El precio, las
             cantidades y los equipos siguen siendo los de la cotización anexa.
-          </p>
+          </Clause>
           <ol className="mt-3 list-decimal space-y-3 pl-5 text-sm leading-7 text-[#4d5c55]">
             {particularTerms.map((term) => (
               <li key={term.id}>
@@ -566,7 +706,7 @@ export function CommercialContract({
               </li>
             ))}
           </ol>
-        </section>
+        </Article>
       ) : null}
 
       <section className="grid gap-8 pt-4 sm:grid-cols-2">
@@ -590,6 +730,66 @@ export function CommercialContract({
         copropiedad).
       </p>
     </DeliverableShell>
+    </ContractEditingProvider>
+  );
+}
+
+function ContractLine({
+  k,
+  title,
+  description,
+  qty,
+  editing,
+  edits,
+  onEdits,
+}: {
+  k: string;
+  title: string;
+  description?: string;
+  qty: number;
+  editing: boolean;
+  edits: ContractEdits;
+  onEdits?: (next: ContractEdits) => void;
+}) {
+  const hidden = Boolean(edits.hidden?.includes(k));
+  if (hidden && !editing) return null;
+  if (hidden) {
+    return (
+      <tr className="border-t border-[#eee8dc] print:hidden">
+        <td className="px-3 py-2 text-xs text-[#6d7c74]" colSpan={2}>
+          Quitado de este contrato: {title}{" "}
+          <button
+            type="button"
+            className="font-semibold text-[#1f6b45] underline"
+            onClick={() =>
+              onEdits?.({ ...edits, hidden: (edits.hidden ?? []).filter((row) => row !== k) })
+            }
+          >
+            Restaurar
+          </button>
+        </td>
+      </tr>
+    );
+  }
+  return (
+    <tr className="border-t border-[#eee8dc]">
+      <td className="px-3 py-2">
+        <p className="font-medium">{title}</p>
+        {description ? <p className="text-xs text-[#6d7c74]">{description}</p> : null}
+        {editing ? (
+          <button
+            type="button"
+            className="mt-1 text-xs font-semibold text-[#9b2c2c] print:hidden"
+            onClick={() =>
+              onEdits?.({ ...edits, hidden: [...new Set([...(edits.hidden ?? []), k])] })
+            }
+          >
+            Quitar ítem
+          </button>
+        ) : null}
+      </td>
+      <td className="px-3 py-2 text-right">{qty}</td>
+    </tr>
   );
 }
 

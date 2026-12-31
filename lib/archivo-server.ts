@@ -214,17 +214,19 @@ export async function writeArchivoQuote(
   return { status: "saved", quote: next };
 }
 
-/** Cambia solo las condiciones particulares sobre la versión vigente. */
+/** Cambia solo las condiciones particulares y los ajustes del contrato. */
 export async function patchArchivoQuoteTerms(
   id: string,
-  terms: SavedQuote["particularTerms"],
-  canWrite: (current: SavedQuote) => boolean
+  terms: SavedQuote["particularTerms"] | undefined,
+  canWrite: (current: SavedQuote) => boolean,
+  contractEdits?: SavedQuote["contractEdits"]
 ): Promise<SavedQuote | null> {
   const current = await loadArchivoQuote(id);
   if (!current || !canWrite(current)) return null;
   const next: SavedQuote = {
     ...current,
-    particularTerms: terms,
+    particularTerms: terms ?? current.particularTerms,
+    contractEdits: contractEdits !== undefined ? contractEdits : current.contractEdits,
     saveId: undefined,
     savedAt: new Date(Math.max(Date.now(), stamp(current.savedAt) + 1)).toISOString(),
   };

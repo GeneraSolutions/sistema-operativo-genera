@@ -7,6 +7,14 @@ import { ClientIdFields } from "@/components/ClientIdFields";
 import { ClientRutPanel } from "@/components/ClientRutPanel";
 import { ContractCedulaCheck } from "@/components/deliverables/ContractCedulaCheck";
 import { ParticularTermsEditor } from "@/components/deliverables/ParticularTermsEditor";
+import {
+  CONTRACT_EDITS_EVENT,
+  CONTRACT_EDITS_KEY,
+  cleanContractEdits,
+  loadLocalContractEdits,
+  saveLocalContractEdits,
+  type ContractEdits,
+} from "@/lib/contract-edits";
 import { ClientQuoteShare } from "@/components/cotizador/ClientQuoteShare";
 import { EpcProposalView } from "@/components/proposal/EpcProposalView";
 import { isAliadoRole } from "@/lib/auth/roles";
@@ -141,6 +149,7 @@ function CotizadorServiciosInner() {
   const [advancePercent, setAdvancePercent] = useState(50);
   const [paymentKind, setPaymentKind] = useState<PaymentKind>("two_shot");
   const [particularTerms, setParticularTerms] = useState<ParticularTerm[]>([]);
+  const [contractEdits, setContractEdits] = useState<ContractEdits>({});
   const [warranties, setWarranties] = useState<SystemWarranties>(
     blankServiceWarranties
   );
@@ -241,6 +250,8 @@ function CotizadorServiciosInner() {
     setAdvancePercent(50);
     setPaymentKind("two_shot");
     setParticularTerms([]);
+    setContractEdits({});
+    saveLocalContractEdits({});
     setWarranties(blankServiceWarranties());
     setServiceDescription(DEFAULT_SERVICE_DESCRIPTION);
     setQuoteLines([]);
@@ -297,6 +308,7 @@ function CotizadorServiciosInner() {
       serviceDescription,
       warranties,
       particularTerms,
+      contractEdits,
     });
     return { ...proposal, toggles };
   }, [
@@ -323,8 +335,26 @@ function CotizadorServiciosInner() {
     serviceDescription,
     warranties,
     particularTerms,
+    contractEdits,
     toggles,
   ]);
+
+  useEffect(() => {
+    if (liveProposal) saveProposal(liveProposal);
+  }, [liveProposal]);
+
+  useEffect(() => {
+    const sync = (event?: Event) => {
+      if (event instanceof StorageEvent && event.key && event.key !== CONTRACT_EDITS_KEY) return;
+      setContractEdits(loadLocalContractEdits());
+    };
+    window.addEventListener("storage", sync);
+    window.addEventListener(CONTRACT_EDITS_EVENT, sync);
+    return () => {
+      window.removeEventListener("storage", sync);
+      window.removeEventListener(CONTRACT_EDITS_EVENT, sync);
+    };
+  }, []);
 
   function applyParty(party: ClientParty) {
     setClientParty(party);
@@ -427,6 +457,8 @@ function CotizadorServiciosInner() {
     setToggles(q.toggles ?? DEFAULT_TOGGLES);
     setWarranties(serviceWarrantiesFromSaved(q.warranties));
     setParticularTerms(q.particularTerms ?? []);
+    setContractEdits(cleanContractEdits(q.contractEdits) ?? {});
+    saveLocalContractEdits(q.contractEdits);
     if (q.partnerCompanyName) setPartnerCompanyName(q.partnerCompanyName);
     if (q.partnerLogoDataUrl) setPartnerLogoDataUrl(q.partnerLogoDataUrl);
     setServiceDescription(q.serviceDescription || DEFAULT_SERVICE_DESCRIPTION);
@@ -490,6 +522,7 @@ function CotizadorServiciosInner() {
       toggles,
       warranties: cloneWarranties(warranties, { keepEmpty: true }),
       particularTerms,
+      contractEdits: cleanContractEdits(contractEdits),
       commercialProposalId: commercialProposalId || undefined,
       channel: aliado ? "aliado" : "genera",
       savedBy: sessionUser?.username,
@@ -1249,6 +1282,19 @@ function CotizadorServiciosInner() {
                 terms={particularTerms}
                 onChange={setParticularTerms}
               />
+              <button
+                type="button"
+                disabled={!liveProposal || quoteLines.length === 0}
+                onClick={() => {
+                  if (!liveProposal) return;
+                  saveProposal(liveProposal);
+                  saveLocalContractEdits(contractEdits);
+                  window.open("/propuesta/epc/preview/contrato", "_blank", "noopener,noreferrer");
+                }}
+                className="mt-3 rounded-xl border border-[#d4b46a] bg-[#fff8e8] px-3 py-2 text-sm font-semibold text-[#8a6b2a] disabled:opacity-50"
+              >
+                Revisar contrato
+              </button>
             </div>
           </section>
         </div>

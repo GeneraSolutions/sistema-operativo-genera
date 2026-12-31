@@ -156,7 +156,11 @@ async function handlePost(req: NextRequest) {
     quote?: SavedQuote;
     /** Guardado con control de versión. */
     sync?: { base: string | null; force?: boolean };
-    quoteTerms?: { id: string; particularTerms: SavedQuote["particularTerms"] };
+    quoteTerms?: {
+      id: string;
+      particularTerms?: SavedQuote["particularTerms"];
+      contractEdits?: SavedQuote["contractEdits"];
+    };
     quotes?: SavedQuote[];
     visit?: SavedVisit;
     visits?: SavedVisit[];
@@ -196,8 +200,9 @@ async function handlePost(req: NextRequest) {
   if (body.quoteTerms?.id) {
     const quote = await patchArchivoQuoteTerms(
       body.quoteTerms.id,
-      Array.isArray(body.quoteTerms.particularTerms) ? body.quoteTerms.particularTerms : [],
-      canWrite
+      Array.isArray(body.quoteTerms.particularTerms) ? body.quoteTerms.particularTerms : undefined,
+      canWrite,
+      body.quoteTerms.contractEdits
     );
     return NextResponse.json({ quote }, { status: quote ? 200 : 404, headers: NO_STORE });
   }

@@ -97,6 +97,15 @@ import { FINANCED_MONTH_OPTIONS } from "@/lib/payment-schedule";
 import { ContractCedulaCheck } from "@/components/deliverables/ContractCedulaCheck";
 import { ParticularTermsEditor } from "@/components/deliverables/ParticularTermsEditor";
 import { buildEpcProposal } from "@/lib/proposal-builder";
+import {
+  CONTRACT_EDITS_EVENT,
+  CONTRACT_EDITS_KEY,
+  cleanContractEdits,
+  contractEditCount,
+  loadLocalContractEdits,
+  saveLocalContractEdits,
+  type ContractEdits,
+} from "@/lib/contract-edits";
 import { formatSpec, isBatteryLine, systemEquipmentSpecs } from "@/lib/equipment-specs";
 import { ColombiaSolarFinancials } from "@/types/financials";
 import { saveProposal } from "@/lib/proposal-store";
@@ -314,6 +323,7 @@ function CotizadorInner() {
   const [warrantyFlash, setWarrantyFlash] = useState("");
   const [bonusIds, setBonusIds] = useState<string[]>(() => defaultBonusIds());
   const [particularTerms, setParticularTerms] = useState<ParticularTerm[]>([]);
+  const [contractEdits, setContractEdits] = useState<ContractEdits>({});
   const [applyLey1715, setApplyLey1715] = useState(true);
   const [clientName, setClientName] = useState("Cliente Corporativo");
   const [clientCity, setClientCity] = useState("Bogotá");
@@ -502,6 +512,9 @@ function CotizadorInner() {
       lockQuantities(false);
       addonsFrozen.current = false;
       setWarranties(loadCompanyWarranties());
+      setParticularTerms([]);
+      setContractEdits({});
+      saveLocalContractEdits({});
       setIncludeBattery(true);
       setBatteryKwh(PLANT_DEFAULT_BATTERY_KWH);
       const initial = buildPlantDefaultLines(items, kwpStart);
@@ -742,6 +755,7 @@ function CotizadorInner() {
       applyLey1715,
       warranties,
       particularTerms,
+      contractEdits,
       bonusIds,
       companyName: aliado
         ? partnerCompanyName || sessionUser?.name || "Aliado comercial"
@@ -796,6 +810,7 @@ function CotizadorInner() {
     applyLey1715,
     warranties,
     particularTerms,
+    contractEdits,
     bonusIds,
     aliado,
     partnerCompanyName,
@@ -806,6 +821,19 @@ function CotizadorInner() {
   useEffect(() => {
     if (liveProposal) saveProposal(liveProposal);
   }, [liveProposal]);
+
+  useEffect(() => {
+    const sync = (event?: Event) => {
+      if (event instanceof StorageEvent && event.key && event.key !== CONTRACT_EDITS_KEY) return;
+      setContractEdits(loadLocalContractEdits());
+    };
+    window.addEventListener("storage", sync);
+    window.addEventListener(CONTRACT_EDITS_EVENT, sync);
+    return () => {
+      window.removeEventListener("storage", sync);
+      window.removeEventListener(CONTRACT_EDITS_EVENT, sync);
+    };
+  }, []);
   const scaleLabel =
     systemKwp < 10
       ? "Residencial / Pequeño C&I"
@@ -1360,6 +1388,7 @@ function CotizadorInner() {
       toggles,
       warranties: cloneWarranties(warranties),
       particularTerms,
+      contractEdits: cleanContractEdits(contractEdits),
       bonusIds,
       commercialProposalId: commercialProposalId || undefined,
       energyBill,
@@ -1497,6 +1526,8 @@ function CotizadorInner() {
     });
     setWarranties(cloneWarranties(q.warranties ?? loadCompanyWarranties()));
     setParticularTerms(q.particularTerms ?? []);
+    setContractEdits(cleanContractEdits(q.contractEdits) ?? {});
+    saveLocalContractEdits(q.contractEdits);
     setBonusIds(q.bonusIds ?? defaultBonusIds());
     setCommercialProposalId(q.commercialProposalId ?? "");
     setEnergyBill({ ...emptyEnergyBill(), ...(q.energyBill ?? {}) });
@@ -4266,8 +4297,13 @@ function CotizadorInner() {
           </section>
 
           <p className="text-xs leading-5 text-[#6d7c74] print:hidden">
-            Para un término distinto, ábralo en Contrato PDF: el cuadro
-            Condiciones particulares queda arriba de la hoja y no sale en el PDF.
+            Revise el contrato antes de enviarlo: puede reescribir, agregar o
+            quitar partes de cada artículo. El enlace que ya salió no cambia.
+            {contractEditCount(contractEdits)
+              ? ` Hay ${contractEditCount(contractEdits)} ajuste${
+                  contractEditCount(contractEdits) === 1 ? "" : "s"
+                } en este contrato.`
+              : ""}
           </p>
 
           <div className="flex flex-wrap gap-3 print:hidden">
@@ -4288,11 +4324,24 @@ function CotizadorInner() {
             </button>
             <button
               type="button"
+              disabled={!liveProposal}
+              onClick={() => {
+                if (!liveProposal) return;
+                saveProposal(liveProposal);
+                saveLocalContractEdits(contractEdits);
+                window.open("/propuesta/epc/preview/contrato", "_blank", "noopener,noreferrer");
+              }}
+              className="flex-1 rounded-xl border border-[#d4b46a] bg-[#fff8e8] px-4 py-2.5 text-sm font-semibold tracking-wide text-[#8a6b2a] uppercase disabled:opacity-50"
+            >
+              Revisar contrato
+            </button>
+            <button
+              type="button"
               disabled={publishingLink || !liveProposal}
               onClick={() =>
                 void publishCommercial({ open: true, doc: "contrato" })
               }
-              className="flex-1 rounded-xl border border-[#d4b46a] bg-[#fff8e8] px-4 py-2.5 text-sm font-semibold tracking-wide text-[#8a6b2a] uppercase disabled:opacity-50"
+              className="flex-1 rounded-xl border border-[#d4b46a] bg-white px-4 py-2.5 text-sm font-semibold tracking-wide text-[#8a6b2a] uppercase disabled:opacity-50"
             >
               Contrato PDF
             </button>
